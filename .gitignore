@@ -1,6 +1,9 @@
 # Visual companion artifacts (mockups, scratch files)
 .superpowers/
 
+# Worktrees
+.worktrees/
+
 # macOS
 .DS_Store
 
