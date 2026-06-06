@@ -1,0 +1,20 @@
+# Visual companion artifacts (mockups, scratch files)
+.superpowers/
+
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# App-specific
+*.dmg
