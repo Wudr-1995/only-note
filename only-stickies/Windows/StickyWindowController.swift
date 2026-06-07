@@ -1,0 +1,175 @@
+import AppKit
+
+final class StickyWindowController: NSWindowController, NSWindowDelegate {
+    let noteID: UUID
+    let store: NoteStore
+    weak var editor: MarkdownEditor?
+    var onFrameChange: ((Frame) -> Void)?
+    var onCloseRequest: (() -> Void)?
+
+    private var isSourceMode = false
+
+    init(note: Note, store: NoteStore) {
+        self.noteID = note.id
+        self.store = store
+
+        let style: NSWindow.StyleMask = [
+            .titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel
+        ]
+        let rect = NSRect(origin: note.frame.origin, size: note.frame.size)
+        let window = NSWindow(
+            contentRect: rect,
+            styleMask: style,
+            backing: .buffered,
+            defer: false
+        )
+        window.title = ""
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.level = note.pinned ? .floating : .normal
+        window.backgroundColor = NoteColorBridge.nsColor(for: note.color)
+        window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        window.delegate = nil   // set after super.init
+
+        super.init(window: window)
+        window.delegate = self
+
+        window.setFrameAutosaveName("")   // we persist manually
+
+        // Local Cmd+E monitor (only fires when this window is key)
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self,
+                  self.window?.isKeyWindow == true,
+                  event.modifierFlags.contains(.command),
+                  event.charactersIgnoringModifiers == "e" else {
+                return event
+            }
+            self.toggleSourceMode()
+            return nil
+        }
+
+        let editor = MarkdownEditor()
+        editor.autoresizingMask = [.width, .height]
+        editor.frame = window.contentView!.bounds
+        window.contentView!.addSubview(editor)
+        self.editor = editor
+        self.editor?.delegate = self
+        editor.loadInitial()
+
+        StickyContextMenu.install(on: window, controller: self)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: - Frame persistence
+
+    func windowDidMove(_ notification: Notification) { reportFrame() }
+    func windowDidResize(_ notification: Notification) { reportFrame() }
+
+    private func reportFrame() {
+        guard let w = window else { return }
+        let f = Frame(origin: w.frame.origin, size: w.frame.size)
+        onFrameChange?(f)
+    }
+
+    // MARK: - Pin toggle
+
+    func setPinned(_ pinned: Bool) {
+        window?.level = pinned ? .floating : .normal
+    }
+
+    // MARK: - Color
+
+    func setColor(_ color: NoteColor) {
+        window?.backgroundColor = NoteColorBridge.nsColor(for: color)
+    }
+
+    // MARK: - Source mode toggle
+
+    @objc func toggleSourceMode() {
+        isSourceMode.toggle()
+        editor?.setSourceMode(isSourceMode)
+    }
+
+    // MARK: - Close behavior
+
+    func windowWillClose(_ notification: Notification) {
+        // Don't terminate app; just notify
+        onCloseRequest?()
+    }
+
+    // MARK: - Context menu helpers
+
+    func persistColor(_ color: NoteColor) {
+        do {
+            var db = try store.loadDatabase()
+            if var note = db.notes[noteID.uuidString] {
+                note.color = color
+                note.modifiedAt = Date()
+                db.notes[noteID.uuidString] = note
+                try store.saveDatabase(db)
+            }
+        } catch {
+            NSLog("Failed to persist color: \(error)")
+        }
+    }
+
+    func togglePin() {
+        do {
+            var db = try store.loadDatabase()
+            if var note = db.notes[noteID.uuidString] {
+                note.pinned.toggle()
+                setPinned(note.pinned)
+                note.modifiedAt = Date()
+                db.notes[noteID.uuidString] = note
+                try store.saveDatabase(db)
+            }
+        } catch {
+            NSLog("Failed to toggle pin: \(error)")
+        }
+    }
+
+    func revealInFinder() {
+        let url = (try? store.noteURL(for: noteID)) ?? URL(fileURLWithPath: "/")
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func requestDelete() {
+        let alert = NSAlert()
+        alert.messageText = "Delete this sticky?"
+        alert.informativeText = "The .md file will be moved to the Trash. This cannot be undone."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        WindowManager.shared?.deleteNote(id: noteID)
+        window?.orderOut(nil)
+        window?.close()
+    }
+}
+
+extension StickyWindowController: MarkdownEditorDelegate {
+    func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
+        do {
+            try store.writeNote(id: noteID, body: content)
+            // Update modifiedAt
+            var db = try store.loadDatabase()
+            if var note = db.notes[noteID.uuidString] {
+                note.modifiedAt = Date()
+                db.notes[noteID.uuidString] = note
+                try store.saveDatabase(db)
+            }
+        } catch {
+            NSLog("Failed to write note: \(error)")
+        }
+    }
+
+    func editorDidBecomeReady(_ editor: MarkdownEditor) {
+        do {
+            let body = try store.readNote(id: noteID)
+            editor.setContent(body)
+        } catch {
+            NSLog("Failed to read note: \(error)")
+        }
+    }
+}

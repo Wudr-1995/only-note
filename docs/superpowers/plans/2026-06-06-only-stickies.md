@@ -19,7 +19,7 @@ only-stickies/
 │   ├── App/
 │   │   ├── AppDelegate.swift
 │   │   ├── MainMenu.xib                # (or programmatic)
-│   │   └── Info.plist
+│   ├── Info.plist
 │   ├── Models/
 │   │   ├── Note.swift
 │   │   ├── Frame.swift
@@ -78,7 +78,7 @@ only-stickies/
 
 **Files:**
 - Create: `only-stickies.xcodeproj` (via Xcode wizard)
-- Create: `only-stickies/App/Info.plist`
+- Create: `only-stickies/Info.plist`
 - Create: `only-stickies/only-stickies.entitlements`
 - Create: `only-stickiesTests/`
 
@@ -118,7 +118,7 @@ git commit -m "feat: scaffold Xcode project for only-stickies"
 
 **Files:**
 - Modify: `only-stickies/only-stickies.entitlements`
-- Modify: `only-stickies/App/Info.plist`
+- Modify: `only-stickies/Info.plist`
 
 - [ ] **Step 1: Replace entitlements file**
 
@@ -172,7 +172,7 @@ Expected: `** BUILD SUCCEEDED **`
 - [ ] **Step 4: Commit**
 
 ```bash
-git add only-stickies/only-stickies.entitlements only-stickies/App/Info.plist
+git add only-stickies/only-stickies.entitlements only-stickies/Info.plist
 git commit -m "feat: configure sandbox entitlements and markdown document type"
 ```
 
@@ -2455,7 +2455,7 @@ If it doesn't appear, give Spotlight a few minutes (or run `mdimport ~/Documents
 ```bash
 git status
 # If clean, no commit. If Info.plist needed changes:
-git add only-stickies/App/Info.plist
+git add only-stickies/Info.plist
 git commit -m "chore(spotlight): verify document type registration"
 ```
 

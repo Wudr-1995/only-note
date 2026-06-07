@@ -1,0 +1,74 @@
+name: only-stickies
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    macOS: "14.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+targets:
+  only-stickies:
+    type: application
+    platform: macOS
+    sources:
+      - path: only-stickies
+        excludes:
+          - "Info.plist"
+          - "only-stickies.entitlements"
+    info:
+      path: only-stickies/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Markdown Document
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - net.daringfireball.markdown
+              - public.plain-text
+    entitlements:
+      path: only-stickies/only-stickies.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.onlystickies
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        PRODUCT_NAME: only-stickies
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: only-stickies/only-stickies.entitlements
+  only-stickiesTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - only-stickiesTests
+    dependencies:
+      - target: only-stickies
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.onlystickiesTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  only-stickies:
+    build:
+      targets:
+        only-stickies: all
+        only-stickiesTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - only-stickiesTests
+    archive:
+      config: Release

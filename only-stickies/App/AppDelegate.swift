@@ -1,0 +1,84 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var windowManager: WindowManager?
+    var hotkey: HotkeyManager?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Build menu
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
+                                   action: #selector(NSApplication.terminate(_:)),
+                                   keyEquivalent: "q"))
+        appMenuItem.submenu = appMenu
+
+        // File menu
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let newItem = NSMenuItem(title: "New Sticky",
+                                 action: #selector(WindowManager.createNewStickyFromMenu),
+                                 keyEquivalent: "n")
+        fileMenu.addItem(newItem)
+        newItem.target = windowManager
+        fileMenuItem.submenu = fileMenu
+
+        NSApp.mainMenu = mainMenu
+
+        // Build window manager
+        let resolved = SettingsStore.shared.resolveStorageBookmark()
+        let storageURL = resolved ?? SettingsStore.shared.notesRootURL
+        let store: NoteStore
+        do {
+            store = try NoteStore(rootURL: storageURL)
+        } catch {
+            NSLog("Failed to init NoteStore: \(error)")
+            return
+        }
+        if resolved != nil {
+            _ = storageURL.startAccessingSecurityScopedResource()
+        }
+        let wm = WindowManager(store: store)
+        self.windowManager = wm
+        wm.restoreAllNotes()
+
+        hotkey = HotkeyManager(
+            keyCode: UInt32(kVK_ANSI_N),
+            modifiers: UInt32(cmdKey | shiftKey),
+            handler: { [weak self] in
+                self?.windowManager?.createNewStickyFromMenu()
+            }
+        )
+        _ = hotkey?.register()
+
+        if !SettingsStore.shared.hasOnboarded {
+            let win = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 260),
+                styleMask: [.titled, .closable],
+                backing: .buffered, defer: false
+            )
+            win.title = "only-stickies"
+            win.contentView = NSHostingView(rootView: OnboardingView())
+            win.center()
+            win.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false   // keep app running when all windows close
+    }
+
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        // Spotlight / "Open With" → route to existing window if any
+        guard let wm = windowManager else { return false }
+        let url = URL(fileURLWithPath: filename)
+        return wm.openNote(at: url)
+    }
+}

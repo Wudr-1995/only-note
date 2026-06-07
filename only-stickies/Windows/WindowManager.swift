@@ -1,0 +1,165 @@
+import AppKit
+
+final class WindowManager {
+    static private(set) weak var shared: WindowManager?
+
+    let store: NoteStore
+    private var controllers: [UUID: StickyWindowController] = [:]
+    private var stickyOffsetIndex: Int = 0
+    private var fileWatcher: FileWatcher?
+    private var lastExternalCheck: Date = .distantPast
+
+    init(store: NoteStore) {
+        self.store = store
+        WindowManager.shared = self
+        let watcher = try? FileWatcher(url: store.notesURL) { [weak self] _ in
+            self?.handleExternalChange()
+        }
+        self.fileWatcher = watcher
+    }
+
+    // MARK: - Create
+
+    @objc func createNewStickyFromMenu() {
+        _ = createNewSticky()
+    }
+
+    @discardableResult
+    func createNewSticky() -> StickyWindowController? {
+        let screen = ScreenHelper.activeScreen()
+        var frame = Frame.defaultCentered(on: screen)
+        // Cascade new stickies by 20px to avoid stacking
+        frame.origin.x += CGFloat(stickyOffsetIndex) * 20
+        frame.origin.y -= CGFloat(stickyOffsetIndex) * 20
+        stickyOffsetIndex += 1
+
+        let id = UUID()
+        let now = Date()
+        let note = Note(
+            id: id, color: NoteColor.defaultValue, frame: frame, pinned: false,
+            createdAt: now, modifiedAt: now
+        )
+        do {
+            try store.writeNote(id: id, body: "")
+        } catch {
+            NSLog("Failed to create note file: \(error)")
+            return nil
+        }
+
+        let controller = StickyWindowController(note: note, store: store)
+        wireCallbacks(controller, note: note)
+        controllers[id] = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        return controller
+    }
+
+    // MARK: - Restore
+
+    func restoreAllNotes() {
+        let db: Database
+        do {
+            db = try store.loadDatabase()
+        } catch {
+            NSLog("Failed to load db.json: \(error)")
+            return
+        }
+        for note in db.notes.values {
+            let controller = StickyWindowController(note: note, store: store)
+            wireCallbacks(controller, note: note)
+            controllers[note.id] = controller
+            controller.showWindow(nil)
+        }
+    }
+
+    // MARK: - Open from file (Spotlight)
+
+    @discardableResult
+    func openNote(at url: URL) -> Bool {
+        let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+        guard let noteID = id else { return false }
+        if let existing = controllers[noteID] {
+            existing.window?.makeKeyAndOrderFront(nil)
+            return true
+        }
+        do {
+            let db = try store.loadDatabase()
+            guard let note = db.notes[noteID.uuidString] else { return false }
+            let controller = StickyWindowController(note: note, store: store)
+            wireCallbacks(controller, note: note)
+            controllers[note.id] = controller
+            controller.showWindow(nil)
+            controller.window?.makeKeyAndOrderFront(nil)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: - Delete
+
+    func deleteNote(id: UUID) {
+        // Move .md to trash
+        if let url = try? store.noteURL(for: id) {
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+        // Remove from db
+        do {
+            var db = try store.loadDatabase()
+            db.notes.removeValue(forKey: id.uuidString)
+            try store.saveDatabase(db)
+        } catch {
+            NSLog("Failed to remove from db: \(error)")
+        }
+        controllers[id] = nil
+    }
+
+    // MARK: - Callbacks
+
+    private func wireCallbacks(_ controller: StickyWindowController, note: Note) {
+        controller.onFrameChange = { [weak self] frame in
+            guard let self = self else { return }
+            do {
+                var db = try self.store.loadDatabase()
+                guard var existing = db.notes[note.id.uuidString] else { return }
+                existing.frame = frame
+                existing.modifiedAt = Date()
+                db.notes[note.id.uuidString] = existing
+                try self.store.saveDatabase(db)
+            } catch {
+                NSLog("Failed to persist frame: \(error)")
+            }
+        }
+        controller.onCloseRequest = { [weak self, weak controller] in
+            // Hide window (not delete). File and db entry remain.
+            // If user wants to delete, they use right-click -> Delete (Task 29).
+            controller?.window?.orderOut(nil)
+            _ = self
+        }
+    }
+
+    // MARK: - External Reload
+
+    private func handleExternalChange() {
+        // Debounce: events can fire multiple times for one save
+        let now = Date()
+        guard now.timeIntervalSince(lastExternalCheck) > 0.3 else { return }
+        lastExternalCheck = now
+
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshAllOpenNotes()
+        }
+    }
+
+    private func refreshAllOpenNotes() {
+        for (id, controller) in controllers {
+            guard let editor = controller.editor else { continue }
+            do {
+                let body = try store.readNote(id: id)
+                editor.setContent(body)
+            } catch {
+                NSLog("Failed to refresh note: \(error)")
+            }
+        }
+    }
+}
