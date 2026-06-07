@@ -23,6 +23,8 @@ final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override var acceptsFirstResponder: Bool { true }
+
     override func layout() {
         super.layout()
         webView.frame = bounds

@@ -8,10 +8,15 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     private var isSourceMode = false
     private var keyMonitor: Any?
+    // When true, take first responder as soon as the WKWebView reports ready.
+    // Set only for stickies the user just created — restored/reopened stickies
+    // leave focus alone so we don't steal it from whichever window is active.
+    private var focusOnReady = false
 
-    init(note: Note, store: NoteStore) {
+    init(note: Note, store: NoteStore, focusOnReady: Bool = false) {
         self.noteID = note.id
         self.store = store
+        self.focusOnReady = focusOnReady
 
         let style: NSWindow.StyleMask = [
             .titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel
@@ -182,6 +187,11 @@ extension StickyWindowController: MarkdownEditorDelegate {
             editor.setContent(body)
         } catch {
             NSLog("Failed to read note: \(error)")
+        }
+        if focusOnReady {
+            focusOnReady = false
+            window?.makeFirstResponder(editor)
+            editor.focus()
         }
     }
 }

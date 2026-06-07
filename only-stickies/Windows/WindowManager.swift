@@ -46,7 +46,7 @@ final class WindowManager {
             return nil
         }
 
-        let controller = StickyWindowController(note: note, store: store)
+        let controller = StickyWindowController(note: note, store: store, focusOnReady: true)
         wireCallbacks(controller, note: note)
         controllers[id] = controller
         controller.showWindow(nil)
