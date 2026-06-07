@@ -34,7 +34,7 @@
                 }
                 break;
             case 'focus':
-                editor.focus();
+                placeCaretAtStart(editor);
                 break;
         }
     });
@@ -45,10 +45,33 @@
     }
 
     function renderMarkdown(md) {
+        let html;
         if (window.marked && window.marked.parse) {
-            return window.marked.parse(md);
+            html = window.marked.parse(md);
+        } else {
+            html = md.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
         }
-        return md.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+        // Empty contenteditable has no caret position. Inject a <p><br></p>
+        // skeleton so the cursor has somewhere to land and the user can type
+        // immediately after focus.
+        if (!html || html.trim() === '') {
+            return '<p><br></p>';
+        }
+        return html;
+    }
+
+    function placeCaretAtStart(el) {
+        el.focus();
+        const range = document.createRange();
+        const sel = window.getSelection();
+        if (el.firstChild) {
+            range.setStart(el.firstChild, 0);
+        } else {
+            range.setStart(el, 0);
+        }
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
     }
 
     function sendToSwift(payload) {

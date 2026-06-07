@@ -25,6 +25,16 @@ final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate
 
     override var acceptsFirstResponder: Bool { true }
 
+    // Make the WKWebView the actual first responder (not just this container
+    // NSView). Otherwise keyDown events arrive here and never reach the
+    // web process where the contenteditable lives.
+    override func becomeFirstResponder() -> Bool {
+        if webView.acceptsFirstResponder {
+            return window?.makeFirstResponder(webView) ?? false
+        }
+        return super.becomeFirstResponder()
+    }
+
     override func layout() {
         super.layout()
         webView.frame = bounds
