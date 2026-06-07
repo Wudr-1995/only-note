@@ -8,7 +8,7 @@ protocol MarkdownEditorDelegate: AnyObject {
 
 final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     weak var delegate: MarkdownEditorDelegate?
-    private let webView: WKWebView
+    let webView: WKWebView
 
     init() {
         let config = WKWebViewConfiguration()
@@ -29,10 +29,10 @@ final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate
     // NSView). Otherwise keyDown events arrive here and never reach the
     // web process where the contenteditable lives.
     override func becomeFirstResponder() -> Bool {
-        if webView.acceptsFirstResponder {
-            return window?.makeFirstResponder(webView) ?? false
-        }
-        return super.becomeFirstResponder()
+        NSLog("[MarkdownEditor] becomeFirstResponder -> forwarding to webView")
+        let ok = window?.makeFirstResponder(webView) ?? false
+        NSLog("[MarkdownEditor] makeFirstResponder(webView) = \(ok), webView.acceptsFirstResponder = \(webView.acceptsFirstResponder)")
+        return ok
     }
 
     override func layout() {
@@ -67,7 +67,15 @@ final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // No-op; "ready" comes from JS
+        NSLog("[MarkdownEditor] WKWebView didFinish navigation")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        NSLog("[MarkdownEditor] WKWebView didFail: \(error)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        NSLog("[MarkdownEditor] WKWebView didFailProvisionalNavigation: \(error)")
     }
 
     // MARK: - WKScriptMessageHandler

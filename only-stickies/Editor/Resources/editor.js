@@ -1,11 +1,13 @@
 (function() {
     'use strict';
 
-    const editor = document.getElementById('editor');
+    const editor = document.body;
     let isSource = false;
     let rawMarkdown = '';
     let saveTimer = null;
     let isProgrammaticUpdate = false;
+
+    console.log('[editor.js] loaded');
 
     // ----- Bridge: receive messages from Swift -----
     window.addEventListener('message', (e) => {
@@ -39,11 +41,6 @@
         }
     });
 
-    // Also handle native calls (window.webkit.messageHandlers.editor.postMessage)
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.editor) {
-        // We post back to Swift via the same handler, see send()
-    }
-
     function renderMarkdown(md) {
         let html;
         if (window.marked && window.marked.parse) {
@@ -51,9 +48,6 @@
         } else {
             html = md.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
         }
-        // Empty contenteditable has no caret position. Inject a <p><br></p>
-        // skeleton so the cursor has somewhere to land and the user can type
-        // immediately after focus.
         if (!html || html.trim() === '') {
             return '<p><br></p>';
         }
@@ -72,25 +66,22 @@
         range.collapse(true);
         sel.removeAllRanges();
         sel.addRange(range);
+        console.log('[editor.js] caret placed, activeElement=', document.activeElement?.tagName);
     }
 
     function sendToSwift(payload) {
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.editor) {
             window.webkit.messageHandlers.editor.postMessage(payload);
         } else {
-            // Test fallback: log to console
             console.log('[editor→swift]', JSON.stringify(payload));
         }
     }
 
-    // ----- User input → markdown → save -----
     function onInput() {
         if (isProgrammaticUpdate) return;
         if (isSource) {
             rawMarkdown = editor.textContent;
         } else {
-            // In WYSIWYG mode we don't have a 1:1 roundtrip yet (v1 limitation).
-            // Read the HTML back and store it as raw for now; v1 accepts this.
             rawMarkdown = editor.innerText;
         }
         sendToSwift({ type: 'contentChanged', body: rawMarkdown });
@@ -98,6 +89,5 @@
     }
     editor.addEventListener('input', onInput);
 
-    // Initial load: ask Swift for content
     sendToSwift({ type: 'ready' });
 })();

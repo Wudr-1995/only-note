@@ -182,6 +182,7 @@ extension StickyWindowController: MarkdownEditorDelegate {
     }
 
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
+        NSLog("[StickyWindowController] editorDidBecomeReady, focusOnReady=\(focusOnReady), isKeyWindow=\(window?.isKeyWindow ?? false)")
         do {
             let body = try store.readNote(id: noteID)
             editor.setContent(body)
@@ -190,8 +191,17 @@ extension StickyWindowController: MarkdownEditorDelegate {
         }
         if focusOnReady {
             focusOnReady = false
-            window?.makeFirstResponder(editor)
-            editor.focus()
+            // Force the WKWebView (not the container) to be first responder
+            // by reaching into the editor. Going through editor's
+            // becomeFirstResponder routes correctly.
+            let webView = editor.webView
+            let ok = window?.makeFirstResponder(webView) ?? false
+            NSLog("[StickyWindowController] makeFirstResponder(webView) = \(ok)")
+            // After content is set, post a focus message to the JS side so
+            // it explicitly moves the caret into the editable area.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.editor?.focus()
+            }
         }
     }
 }
