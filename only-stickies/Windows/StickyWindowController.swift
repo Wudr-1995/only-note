@@ -18,11 +18,16 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         self.store = store
         self.focusOnReady = focusOnReady
 
+        // NSPanel (not NSWindow) — .nonactivatingPanel is a NSPanel style
+        // mask, not NSWindow. AppKit warns if you put it on NSWindow and
+        // silently drops it, which broke our "show sticky without stealing
+        // app focus" intent. The other flags (titled/closable/etc.) are
+        // available on NSPanel.StyleMask too.
         let style: NSWindow.StyleMask = [
             .titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel
         ]
         let rect = NSRect(origin: note.frame.origin, size: note.frame.size)
-        let window = NSWindow(
+        let window = NSPanel(
             contentRect: rect,
             styleMask: style,
             backing: .buffered,
@@ -182,7 +187,6 @@ extension StickyWindowController: MarkdownEditorDelegate {
     }
 
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
-        NSLog("[StickyWindowController] editorDidBecomeReady, focusOnReady=\(focusOnReady), isKeyWindow=\(window?.isKeyWindow ?? false)")
         do {
             let body = try store.readNote(id: noteID)
             editor.setContent(body)
@@ -191,17 +195,7 @@ extension StickyWindowController: MarkdownEditorDelegate {
         }
         if focusOnReady {
             focusOnReady = false
-            // Force the WKWebView (not the container) to be first responder
-            // by reaching into the editor. Going through editor's
-            // becomeFirstResponder routes correctly.
-            let webView = editor.webView
-            let ok = window?.makeFirstResponder(webView) ?? false
-            NSLog("[StickyWindowController] makeFirstResponder(webView) = \(ok)")
-            // After content is set, post a focus message to the JS side so
-            // it explicitly moves the caret into the editable area.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.editor?.focus()
-            }
+            editor.focus()
         }
     }
 }

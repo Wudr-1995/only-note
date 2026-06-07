@@ -1,4 +1,3 @@
-import WebKit
 import AppKit
 
 protocol MarkdownEditorDelegate: AnyObject {
@@ -6,110 +5,101 @@ protocol MarkdownEditorDelegate: AnyObject {
     func editorDidBecomeReady(_ editor: MarkdownEditor)
 }
 
-final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate {
+// Plain NSTextView-based markdown editor. We previously used WKWebView
+// with a contenteditable <body>, but the WebContent process crashes on
+// launch under macOS 26's stricter WKWebView sandboxing with ad-hoc
+// signing — the page never renders and the user can't type. NSTextView
+// is native AppKit, no separate process, no IPC, no WebKit sandbox.
+// The trade-off: no live WYSIWYG markdown rendering in v1. The user
+// edits raw markdown; rendering can come back later as a preview pane
+// or via NSAttributedString.
+final class MarkdownEditor: NSView, NSTextViewDelegate {
     weak var delegate: MarkdownEditorDelegate?
-    let webView: WKWebView
 
-    init() {
-        let config = WKWebViewConfiguration()
-        let userContent = WKUserContentController()
-        config.userContentController = userContent
-        self.webView = WKWebView(frame: .zero, configuration: config)
-        super.init(frame: .zero)
-        userContent.add(self, name: "editor")
-        webView.navigationDelegate = self
-        addSubview(webView)
+    private let scrollView = NSScrollView()
+    private let textView = NSTextView()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setUpTextView()
+        addSubview(scrollView)
+    }
+
+    convenience init() {
+        self.init(frame: .zero)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private func setUpTextView() {
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.borderType = .noBorder
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.documentView = textView
+
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                  height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude)
+
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.font = NSFont.systemFont(ofSize: 13)
+        textView.textContainerInset = NSSize(width: 8, height: 8)
+        textView.backgroundColor = .clear
+        textView.drawsBackground = false
+        // Smart substitutions make typing markdown punctuation annoying.
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = true
+        textView.delegate = self
+    }
+
     override var acceptsFirstResponder: Bool { true }
 
-    // Make the WKWebView the actual first responder (not just this container
-    // NSView). Otherwise keyDown events arrive here and never reach the
-    // web process where the contenteditable lives.
     override func becomeFirstResponder() -> Bool {
-        NSLog("[MarkdownEditor] becomeFirstResponder -> forwarding to webView")
-        let ok = window?.makeFirstResponder(webView) ?? false
-        NSLog("[MarkdownEditor] makeFirstResponder(webView) = \(ok), webView.acceptsFirstResponder = \(webView.acceptsFirstResponder)")
-        return ok
+        return window?.makeFirstResponder(textView) ?? false
     }
 
     override func layout() {
         super.layout()
-        webView.frame = bounds
-    }
-
-    // MARK: - Load
-
-    func loadInitial() {
-        if let url = Bundle.main.url(forResource: "editor", withExtension: "html") {
-            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        }
+        scrollView.frame = bounds
     }
 
     // MARK: - Commands
 
+    // NSTextView is ready immediately — no async load to wait for. We
+    // notify the delegate synchronously so the controller can load the
+    // stored content and (for new stickies) focus the editor.
+    func loadInitial() {
+        delegate?.editorDidBecomeReady(self)
+    }
+
     func setContent(_ body: String) {
-        let msg: [String: Any] = ["type": "setContent", "body": body]
-        webView.evaluateJavaScript("window.postMessage(\(asJSON(msg)), '*');")
+        textView.string = body
     }
 
     func setSourceMode(_ source: Bool) {
-        let msg: [String: Any] = ["type": "setSourceMode", "source": source]
-        webView.evaluateJavaScript("window.postMessage(\(asJSON(msg)), '*');")
+        // Source mode is the only mode in v1; kept as a stub so the
+        // Cmd+E toggle in StickyWindowController continues to compile.
     }
 
     func focus() {
-        webView.evaluateJavaScript("window.postMessage(\(asJSON(["type": "focus"])), '*');")
+        window?.makeFirstResponder(textView)
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: - NSTextViewDelegate
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        NSLog("[MarkdownEditor] WKWebView didFinish navigation")
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        NSLog("[MarkdownEditor] WKWebView didFail: \(error)")
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        NSLog("[MarkdownEditor] WKWebView didFailProvisionalNavigation: \(error)")
-    }
-
-    // MARK: - WKScriptMessageHandler
-
-    func userContentController(_ controller: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        guard message.name == "editor",
-              let dict = message.body as? [String: Any],
-              let type = dict["type"] as? String else { return }
-
-        switch type {
-        case "contentChanged":
-            if let body = dict["body"] as? String {
-                delegate?.editor(self, didChangeContent: body)
-            }
-        case "ready":
-            delegate?.editorDidBecomeReady(self)
-        default:
-            break
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func asJSON(_ obj: Any) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: obj)
-        return String(data: data, encoding: .utf8)!
-    }
-
-    deinit {
-        // WKUserContentController.add(_:name:) retains self, but its teardown
-        // runs after the WKWebView deallocates. Removing the handler here
-        // explicitly prevents a dangling reference if the webview's content
-        // process sends a message after our dealloc begins.
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "editor")
+    func textDidChange(_ notification: Notification) {
+        delegate?.editor(self, didChangeContent: textView.string)
     }
 }
