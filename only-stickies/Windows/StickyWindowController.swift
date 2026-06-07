@@ -5,9 +5,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     let store: NoteStore
     weak var editor: MarkdownEditor?
     var onFrameChange: ((Frame) -> Void)?
-    var onCloseRequest: (() -> Void)?
 
     private var isSourceMode = false
+    private var keyMonitor: Any?
 
     init(note: Note, store: NoteStore) {
         self.noteID = note.id
@@ -36,8 +36,10 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
         window.setFrameAutosaveName("")   // we persist manually
 
-        // Local Cmd+E monitor (only fires when this window is key)
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        // Local Cmd+E monitor (only fires when this window is key).
+        // Store the token so we can remove it in deinit — otherwise monitors
+        // leak and can hold dangling references after the controller is gone.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self,
                   self.window?.isKeyWindow == true,
                   event.modifierFlags.contains(.command),
@@ -93,9 +95,19 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Close behavior
 
-    func windowWillClose(_ notification: Notification) {
-        // Don't terminate app; just notify
-        onCloseRequest?()
+    // Hide instead of close so the controller (and its WKWebView / editor)
+    // stays alive. The user can re-show the sticky from Spotlight or by
+    // double-clicking the .md file; permanent deletion is via right-click
+    // → Delete (which actually tears everything down).
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
+    }
+
+    deinit {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 
     // MARK: - Context menu helpers

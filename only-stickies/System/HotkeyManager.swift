@@ -6,6 +6,7 @@ final class HotkeyManager {
 
     private var handler: Handler
     private var hotKeyRef: EventHotKeyRef?
+    private var eventHandlerRef: EventHandlerRef?
     private let keyCode: UInt32
     private let modifiers: UInt32
 
@@ -21,13 +22,15 @@ final class HotkeyManager {
                                       eventKind: UInt32(kEventHotKeyPressed))
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
+        var installedRef: EventHandlerRef?
         let installStatus = InstallEventHandler(GetApplicationEventTarget(), { _, eventRef, userData in
             guard let userData = userData else { return noErr }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             manager.handler()
             return noErr
-        }, 1, &eventType, selfPtr, nil)
+        }, 1, &eventType, selfPtr, &installedRef)
         guard installStatus == noErr else { return false }
+        self.eventHandlerRef = installedRef
 
         var hotKeyID = EventHotKeyID(signature: signature, id: 1)
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
@@ -43,6 +46,10 @@ final class HotkeyManager {
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
+        }
+        if let ref = eventHandlerRef {
+            RemoveEventHandler(ref)
+            eventHandlerRef = nil
         }
     }
 

@@ -130,12 +130,9 @@ final class WindowManager {
                 NSLog("Failed to persist frame: \(error)")
             }
         }
-        controller.onCloseRequest = { [weak self, weak controller] in
-            // Hide window (not delete). File and db entry remain.
-            // If user wants to delete, they use right-click -> Delete (Task 29).
-            controller?.window?.orderOut(nil)
-            _ = self
-        }
+        // Close behavior is handled in StickyWindowController.windowShouldClose
+        // (hides the window instead of deallocating it; right-click → Delete
+        // is the only path that actually tears the window/controller down).
     }
 
     // MARK: - External Reload

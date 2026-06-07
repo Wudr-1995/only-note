@@ -84,4 +84,12 @@ final class MarkdownEditor: NSView, WKScriptMessageHandler, WKNavigationDelegate
         let data = try! JSONSerialization.data(withJSONObject: obj)
         return String(data: data, encoding: .utf8)!
     }
+
+    deinit {
+        // WKUserContentController.add(_:name:) retains self, but its teardown
+        // runs after the WKWebView deallocates. Removing the handler here
+        // explicitly prevents a dangling reference if the webview's content
+        // process sends a message after our dealloc begins.
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "editor")
+    }
 }
