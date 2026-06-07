@@ -10,14 +10,20 @@ protocol MarkdownEditorDelegate: AnyObject {
 // launch under macOS 26's stricter WKWebView sandboxing with ad-hoc
 // signing — the page never renders and the user can't type. NSTextView
 // is native AppKit, no separate process, no IPC, no WebKit sandbox.
-// The trade-off: no live WYSIWYG markdown rendering in v1. The user
-// edits raw markdown; rendering can come back later as a preview pane
-// or via NSAttributedString.
+//
+// Rendering: NSTextView alone doesn't render markdown, so we use
+// AttributedString(markdown:) (macOS 13+) to produce styled output and
+// show it in the same textView when the user toggles into preview
+// mode (Cmd+E). Source mode (default) shows the raw markdown as
+// editable plain text — that keeps the roundtrip loss-free and lets
+// the user start typing on a fresh note without first hitting Cmd+E.
 final class MarkdownEditor: NSView, NSTextViewDelegate {
     weak var delegate: MarkdownEditorDelegate?
 
     private let scrollView = NSScrollView()
     private let textView = NSTextView()
+    private var rawMarkdown: String = ""
+    private var showsSource: Bool = true
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -85,12 +91,48 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
     }
 
     func setContent(_ body: String) {
-        textView.string = body
+        rawMarkdown = body
+        applyDisplayMode()
     }
 
+    // Toggle between raw editable text (source) and read-only rendered
+    // preview. The raw markdown is the source of truth — preview is
+    // derived from it, never edited directly, so toggling back is
+    // loss-free and the .md file on disk always round-trips.
     func setSourceMode(_ source: Bool) {
-        // Source mode is the only mode in v1; kept as a stub so the
-        // Cmd+E toggle in StickyWindowController continues to compile.
+        showsSource = source
+        applyDisplayMode()
+    }
+
+    private func applyDisplayMode() {
+        if showsSource {
+            textView.isEditable = true
+            textView.isSelectable = true
+            textView.isRichText = false
+            textView.string = rawMarkdown
+        } else {
+            textView.isEditable = false
+            textView.isSelectable = true
+            textView.isRichText = true
+            renderPreview()
+        }
+    }
+
+    private func renderPreview() {
+        // AttributedString(markdown:) handles the common syntax (headings,
+        // bold, italic, code, lists, links). .full enables block-level
+        // constructs; .inlineOnlyPreservingWhitespace would strip block
+        // structure and is wrong for a sticky note preview.
+        var options = AttributedString.MarkdownParsingOptions()
+        options.interpretedSyntax = .full
+        options.allowsExtendedAttributes = true
+        do {
+            let attributed = try AttributedString(markdown: rawMarkdown, options: options)
+            textView.textStorage?.setAttributedString(NSAttributedString(attributed))
+        } catch {
+            // Fall back to plain text if the source is malformed.
+            textView.string = rawMarkdown
+        }
     }
 
     func focus() {
@@ -99,7 +141,11 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
 
     // MARK: - NSTextViewDelegate
 
+    // Only source mode writes back to the delegate — preview is read-only
+    // and is always derived from rawMarkdown.
     func textDidChange(_ notification: Notification) {
-        delegate?.editor(self, didChangeContent: textView.string)
+        guard showsSource else { return }
+        rawMarkdown = textView.string
+        delegate?.editor(self, didChangeContent: rawMarkdown)
     }
 }
