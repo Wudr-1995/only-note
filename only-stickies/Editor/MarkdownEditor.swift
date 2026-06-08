@@ -238,6 +238,9 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
     private let codeColor = NSColor.systemRed
     private let linkColor = NSColor.systemBlue
     private let blockquoteColor = NSColor.secondaryLabelColor
+    // List markers stay readable but dim, so the list still looks like
+    // a list in preview mode (hiding them would erase the signal).
+    private let listMarkerColor = NSColor.tertiaryLabelColor
 
     func attach(to storage: NSTextStorage?) {
         storage?.delegate = self
@@ -464,23 +467,25 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
             _ = leadingWS // preserved as default style
         }
 
-        // Bullet list: hide the -, *, or + marker and following space.
-        // Leading whitespace stays so any indentation is preserved.
+        // Bullet list: keep the marker visible but dim, plus dim the
+        // following space. Leading whitespace stays so indentation
+        // survives.
         bulletListRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
             let marker = match.range(at: 2)
             let trailingWS = match.range(at: 3)
-            storage.addAttribute(.font, value: hiddenFont, range: marker)
-            storage.addAttribute(.font, value: hiddenFont, range: trailingWS)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: marker)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: trailingWS)
         }
 
-        // Ordered list: hide the "1." / "2." marker and following space.
+        // Ordered list: same treatment — keep the "1." / "2." visible
+        // but dimmed, with the following space dimmed too.
         orderedListRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
             let marker = match.range(at: 2)
             let trailingWS = match.range(at: 3)
-            storage.addAttribute(.font, value: hiddenFont, range: marker)
-            storage.addAttribute(.font, value: hiddenFont, range: trailingWS)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: marker)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: trailingWS)
         }
 
         storage.endEditing()
