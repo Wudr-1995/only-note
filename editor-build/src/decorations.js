@@ -34,9 +34,9 @@ class BulletWidget extends WidgetType {
 
 // Ordered list markers (`1.`, `2.`, ...) are not rendered as text here.
 // The actual numbering is provided by a CSS `counter-increment` rule
-// on the list container in Phase 3b. This widget only needs to occupy
-// the same horizontal space the hidden marker used to, so that the
-// content lines up.
+// on the list container. This widget is a placeholder span that CSS
+// sizes via `display: inline-block; min-width: 2ch;` so list content
+// lines up at the same column the hidden marker used to occupy.
 class OrderedBulletWidget extends WidgetType {
   toDOM() {
     const el = document.createElement('span');
@@ -51,8 +51,10 @@ class OrderedBulletWidget extends WidgetType {
 
 // --- Helpers ---------------------------------------------------------------
 
-// Build a `from` -> class map for ATX headings so we can decorate a line
-// based on its level (1..6).
+// Build a `from` -> class map for headings so we can decorate a line
+// based on its level (1..6). Covers both `# foo` (ATX) and
+// `foo\n====` (Setext) shapes — @lezer/markdown tags them differently
+// but the visible result is the same.
 const HEADING_CLASSES = {
   ATXHeading1: 'cm-heading-1',
   ATXHeading2: 'cm-heading-2',
@@ -60,6 +62,8 @@ const HEADING_CLASSES = {
   ATXHeading4: 'cm-heading-4',
   ATXHeading5: 'cm-heading-5',
   ATXHeading6: 'cm-heading-6',
+  SetextHeading1: 'cm-heading-1',
+  SetextHeading2: 'cm-heading-2',
 };
 
 // Iterate over a node's direct children, calling `cb(child)` for each.
@@ -156,12 +160,19 @@ function buildDecorations(view) {
     // RangeSetBuilder sort key). They share `from` with the node.
     preVisit(node);
 
-    // --- ATX headings -----------------------------------------------
+    // --- ATX / Setext headings --------------------------------------
     if (name in HEADING_CLASSES) {
-      // The first child is the HeaderMark (`#` characters). Hide it.
-      const firstChild = node.firstChild;
-      if (firstChild && firstChild.name === 'HeaderMark') {
-        add(firstChild.from, firstChild.to, Decoration.replace({}));
+      // For ATX headings (`# foo`), the HeaderMark is the first child.
+      // For Setext headings (`foo\n====`), the HeaderMark is the last
+      // child (the `====` / `----` underline). Scan all children to
+      // find whichever holds the mark and hide it.
+      let child = node.firstChild;
+      while (child) {
+        if (child.name === 'HeaderMark') {
+          add(child.from, child.to, Decoration.replace({}));
+          break;
+        }
+        child = child.nextSibling;
       }
     }
     // --- Strong emphasis (`**x**` / `__x__`) ------------------------
