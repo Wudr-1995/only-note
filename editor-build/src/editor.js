@@ -3,6 +3,7 @@ import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
 import { defaultKeymap } from '@codemirror/commands';
+import { markdownDecorations } from './decorations.js';
 
 // Expose for Phase 2 to wire into Swift via window.editor
 window.__editorBoot = function(target, initialDoc) {
@@ -13,6 +14,7 @@ window.__editorBoot = function(target, initialDoc) {
       extensions: [
         basicSetup,
         markdown(),
+        markdownDecorations(),
         keymap.of(defaultKeymap),
         EditorView.lineWrapping,
         // Notify Swift on every content change. Phase 2 will set

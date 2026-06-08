@@ -32,16 +32,19 @@ class BulletWidget extends WidgetType {
   }
 }
 
-// Ordered list markers (`1.`, `2.`, ...) are not rendered as text here.
-// The actual numbering is provided by a CSS `counter-increment` rule
-// on the list container. This widget is a placeholder span that CSS
-// sizes via `display: inline-block; min-width: 2ch;` so list content
-// lines up at the same column the hidden marker used to occupy.
+// Ordered list markers (`1.`, `2.`, ...). Each widget instance carries
+// its 1-based index in the list and renders the literal marker text,
+// so the list reads correctly even before any CSS counters are wired
+// up. CSS in editor.css colors and spaces `.cm-ordered-bullet-glyph`.
 class OrderedBulletWidget extends WidgetType {
+  constructor(index) {
+    super();
+    this.index = index;
+  }
   toDOM() {
     const el = document.createElement('span');
     el.className = 'cm-ordered-bullet-glyph';
-    el.textContent = '';
+    el.textContent = `${this.index}. `;
     return el;
   }
   ignoreEvent() {
@@ -252,14 +255,19 @@ function buildDecorations(view) {
     else if (name === 'BulletList') {
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem, true, add);
+        decorateListItem(listItem, add);
       });
     }
     // --- Ordered list (`1.`, `2.`, ...) ------------------------------
     else if (name === 'OrderedList') {
+      // Count ListItem children (1-based) so the widget can render the
+      // literal marker text. @lezer/markdown's ListItem is a single
+      // node per line, so a simple increment matches the visual order.
+      let index = 0;
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem, false, add);
+        index += 1;
+        decorateListItem(listItem, add, index);
       });
     }
 
@@ -274,16 +282,20 @@ function buildDecorations(view) {
 }
 
 // Decorate one list item: hide its `ListMark` and replace it with a
-// widget. `ordered` selects the widget kind. The widget is placed at
-// `side: -1` so it renders before the content, mirroring the position
-// of the original marker.
-function decorateListItem(listItem, ordered, add) {
+// widget. `index` is the 1-based position of this item in its parent
+// list — only used by `OrderedBulletWidget` to render `${index}. `;
+// bullet lists pass nothing and get the static `•` widget. The
+// widget is placed at `side: -1` so it renders before the content,
+// mirroring the position of the original marker.
+function decorateListItem(listItem, add, index) {
   let child = listItem.firstChild;
   while (child) {
     if (child.name === 'ListMark') {
       const markFrom = child.from;
       const markTo = child.to;
-      const widget = ordered ? new OrderedBulletWidget() : new BulletWidget();
+      const widget = index != null
+        ? new OrderedBulletWidget(index)
+        : new BulletWidget();
       // Replace the mark with the widget. CodeMirror renders the
       // widget at the start of the range, then continues with the
       // remaining text after the mark — so the content (text after

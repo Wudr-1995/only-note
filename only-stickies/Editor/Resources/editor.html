@@ -10,9 +10,11 @@
   <div id="editor" class="sticky-editor"></div>
   <script src="codemirror.bundle.js"></script>
   <script>
-    // Phase 2 will replace this — for now, just boot with a placeholder.
+    // Phase 3b: boot with an empty doc. Swift pushes the actual sticky
+    // content in via __editorSetText once it receives the 'ready'
+    // signal below. No more placeholder text in production.
     const target = document.getElementById('editor');
-    window.__editorBoot(target, '# Hello\n\nType some **markdown** here.\n');
+    window.__editorBoot(target, '');
     // Signal ready to Swift (no-op in Phase 1, but the call site is in place).
     if (window.webkit?.messageHandlers?.editor) {
       window.webkit.messageHandlers.editor.postMessage({ type: 'ready' });
