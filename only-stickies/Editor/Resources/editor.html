@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sticky Editor</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <div id="editor" class="sticky-editor"></div>
+  <script src="codemirror.bundle.js"></script>
+  <script>
+    // Phase 2 will replace this — for now, just boot with a placeholder.
+    const target = document.getElementById('editor');
+    window.__editorBoot(target, '# Hello\n\nType some **markdown** here.\n');
+    // Signal ready to Swift (no-op in Phase 1, but the call site is in place).
+    if (window.webkit?.messageHandlers?.editor) {
+      window.webkit.messageHandlers.editor.postMessage({ type: 'ready' });
+    }
+  </script>
+</body>
+</html>

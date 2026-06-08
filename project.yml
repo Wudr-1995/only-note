@@ -20,6 +20,16 @@ targets:
         excludes:
           - "Info.plist"
           - "only-stickies.entitlements"
+    preBuildScripts:
+      - name: Bundle CodeMirror
+        script: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          if [ ! -d "$SRCROOT/editor-build/node_modules" ]; then
+            cd "$SRCROOT/editor-build" && npm install --no-audit --no-fund
+          fi
+          cd "$SRCROOT/editor-build" && npm run build
+        basedOnDependencyAnalysis: false
     info:
       path: only-stickies/Info.plist
       properties:

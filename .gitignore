@@ -24,3 +24,8 @@ Package.resolved
 
 # App-specific
 *.dmg
+
+# CodeMirror build artifacts
+editor-build/node_modules/
+only-stickies/Editor/Resources/codemirror.bundle.js
+only-stickies/Editor/Resources/codemirror.bundle.js.map
