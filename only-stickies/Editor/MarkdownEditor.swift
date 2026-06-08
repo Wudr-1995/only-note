@@ -148,25 +148,81 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
 // The textView.string is never modified — we only adjust attributes, so
 // the underlying plain-text source is preserved exactly for save.
 //
-// We hide markdown delimiters (`#`, `**`, `` ` ``) by giving them a
+// We hide markdown delimiters (`#`, `**`, `` ` ``, `*`, `_`, `[]()`,
+// list markers, blockquote markers, code fences) by giving them a
 // near-zero font size. They're still part of the text — the cursor
 // can land on them, the user can delete them to demote a heading or
 // remove a bold — but they take essentially no visual space. Content
-// ranges get the proper style (heading sizes, bold weight, monospace).
+// ranges get the proper style.
+//
+// Pattern order matters: fenced code blocks run first (largest
+// structure, protect their contents from later matches), then
+// headings, then inline code (protect from bold/italic), then links
+// (their [text] can contain other styling), then bold, then italic
+// (negative lookarounds keep it from matching inside bold), and
+// finally list/blockquote markers (only affect the leading prefix,
+// so they're safe to run last).
 final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
     var isEnabled: Bool = false
 
-    // Headings: capture (1) the hashes, (2) the whitespace after them,
-    // and (3) the rest of the line so we can style each piece differently.
+    // Fenced code: ``` ... ``` (optionally with a language id on the
+    // opening line). .dotMatchesLineSeparators so . in the pattern
+    // can span newlines.
+    private let fencedCodeRegex = try! NSRegularExpression(
+        pattern: "(```)[\\s\\S]*?(```)",
+        options: [.dotMatchesLineSeparators])
+
+    // Headings: capture the hashes, the trailing whitespace, and the
+    // rest of the line so we can style each piece differently.
     private let headingRegex = try! NSRegularExpression(
         pattern: "^(#{1,3})(\\s+)(.*)$",
         options: [.anchorsMatchLines])
+
+    // Inline code: `text`. Applied before bold/italic so the
+    // backticks don't get consumed by a `**` match inside the code.
     private let codeRegex = try! NSRegularExpression(
         pattern: "(`)([^`]+)(`)",
         options: [])
+
+    // Links: [text](url). The text becomes the visible link label
+    // (blue + underline); brackets, parens, and url are hidden.
+    private let linkRegex = try! NSRegularExpression(
+        pattern: "\\[([^\\]]+)\\]\\(([^)]+)\\)",
+        options: [])
+
+    // Bold: **text** or __text__. Both delimiter halves are captured
+    // so they can be hidden independently.
     private let boldRegex = try! NSRegularExpression(
         pattern: "(\\*\\*|__)([^*_]+?)(\\*\\*|__)",
         options: [])
+
+    // Italic: *text* or _text_, but only when the delimiter isn't
+    // adjacent to another delimiter of the same kind (otherwise it's
+    // a bold). The negative lookarounds enforce that.
+    private let italicStarRegex = try! NSRegularExpression(
+        pattern: "(?<!\\*)\\*(?!\\*)([^*]+?)(?<!\\*)\\*(?!\\*)",
+        options: [])
+    private let italicUnderscoreRegex = try! NSRegularExpression(
+        pattern: "(?<!_)_(?!_)([^_]+?)(?<!_)_(?!_)",
+        options: [])
+
+    // Bullet list: optional leading whitespace, then -, *, or +,
+    // then whitespace. Group 1 = leading ws (kept), group 2 = marker
+    // (hidden), group 3 = trailing ws (hidden).
+    private let bulletListRegex = try! NSRegularExpression(
+        pattern: "^(\\s*)([-*+])(\\s+)",
+        options: [.anchorsMatchLines])
+
+    // Ordered list: 1. 2. 10. etc., same group structure as bullets.
+    private let orderedListRegex = try! NSRegularExpression(
+        pattern: "^(\\s*)(\\d+\\.)(\\s+)",
+        options: [.anchorsMatchLines])
+
+    // Blockquote: > followed by whitespace. Group 2 (the >) and
+    // group 3 (the space) are hidden.
+    private let blockquoteRegex = try! NSRegularExpression(
+        pattern: "^(\\s*)(>)(\\s+)",
+        options: [.anchorsMatchLines])
 
     private let baseFont = NSFont.systemFont(ofSize: 13)
     private let monoFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -174,6 +230,8 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
     // up the character's slot for selection and cursor placement.
     private let hiddenFont = NSFont.systemFont(ofSize: 0.1)
     private let codeColor = NSColor.systemRed
+    private let linkColor = NSColor.systemBlue
+    private let blockquoteColor = NSColor.secondaryLabelColor
 
     func attach(to storage: NSTextStorage?) {
         storage?.delegate = self
@@ -191,6 +249,47 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
         highlightAll(textStorage)
     }
 
+    // Helpers — apply styles to a three-group match where group 1
+    // and group 3 are delimiters to hide and group 2 is the content
+    // to style with the given font.
+    private func styleThreeGroupMatch(
+        _ storage: NSTextStorage,
+        match: NSTextCheckingResult,
+        contentFont: NSFont,
+        contentColor: NSColor? = nil
+    ) {
+        let fullRange = match.range(at: 0)
+        let openRange = match.range(at: 1)
+        let contentRange = match.range(at: 2)
+        let closeRange = match.range(at: 3)
+        storage.addAttribute(.font, value: contentFont, range: fullRange)
+        if let contentColor = contentColor {
+            storage.addAttribute(.foregroundColor, value: contentColor, range: fullRange)
+        }
+        storage.addAttribute(.font, value: hiddenFont, range: openRange)
+        storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+        storage.addAttribute(.font, value: contentFont, range: contentRange)
+    }
+
+    // Same shape but the content is also a different color.
+    private func styleThreeGroupMatchWithContentColor(
+        _ storage: NSTextStorage,
+        match: NSTextCheckingResult,
+        contentFont: NSFont,
+        contentColor: NSColor
+    ) {
+        let fullRange = match.range(at: 0)
+        let openRange = match.range(at: 1)
+        let contentRange = match.range(at: 2)
+        let closeRange = match.range(at: 3)
+        storage.addAttribute(.font, value: contentFont, range: fullRange)
+        storage.addAttribute(.foregroundColor, value: contentColor, range: fullRange)
+        storage.addAttribute(.font, value: hiddenFont, range: openRange)
+        storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+        storage.addAttribute(.font, value: contentFont, range: contentRange)
+        storage.addAttribute(.foregroundColor, value: contentColor, range: contentRange)
+    }
+
     func highlightAll(_ storage: NSTextStorage) {
         let text = storage.string
         let fullRange = NSRange(location: 0, length: storage.length)
@@ -204,9 +303,24 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
             .foregroundColor: NSColor.labelColor
         ], range: fullRange)
 
+        // Fenced code blocks: style the whole block (including any
+        // language id on the opening line) as monospace, then hide
+        // the two ``` fences. Applied first so the content's
+        // punctuation doesn't get picked up by bold/italic regexes.
+        fencedCodeRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match = match else { return }
+            let fullRange = match.range(at: 0)
+            let openRange = match.range(at: 1)
+            let closeRange = match.range(at: 2)
+            storage.addAttribute(.font, value: monoFont, range: fullRange)
+            storage.addAttribute(.foregroundColor, value: codeColor, range: fullRange)
+            storage.addAttribute(.font, value: hiddenFont, range: openRange)
+            storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+            storage.addAttribute(.font, value: monoFont, range: fullRange)
+        }
+
         // Headings: style the entire line as the heading, then shrink
-        // the '#' prefix and the following whitespace to the hidden
-        // font so only the content renders as the heading visually.
+        // the '#' prefix and the following whitespace.
         headingRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
             let lineRange = match.range(at: 0)
@@ -225,44 +339,139 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
             storage.addAttribute(.font, value: headingFont, range: lineRange)
             storage.addAttribute(.font, value: hiddenFont, range: hashesRange)
             storage.addAttribute(.font, value: hiddenFont, range: spaceRange)
-            // After all attributes are set, make sure the content's
-            // font wins (addAttribute is override-on-overlap, so this
-            // is belt-and-suspenders).
             storage.addAttribute(.font, value: headingFont, range: contentRange)
         }
 
         // Inline code: monospace + accent color for content, hidden
-        // backticks. Applied before bold so the backticks aren't
-        // consumed by a `**` regex match inside the content.
+        // backticks.
         codeRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
-            let fullRange = match.range(at: 0)
-            let openRange = match.range(at: 1)
-            let contentRange = match.range(at: 2)
-            let closeRange = match.range(at: 3)
-            storage.addAttribute(.font, value: monoFont, range: fullRange)
-            storage.addAttribute(.foregroundColor, value: codeColor, range: fullRange)
-            storage.addAttribute(.font, value: hiddenFont, range: openRange)
-            storage.addAttribute(.font, value: hiddenFont, range: closeRange)
-            storage.addAttribute(.font, value: monoFont, range: contentRange)
+            styleThreeGroupMatchWithContentColor(
+                storage, match: match, contentFont: monoFont, contentColor: codeColor)
         }
 
-        // Bold: **text** or __text__. Style the whole match bold, then
-        // shrink the delimiters. Note: this regex doesn't enforce that
-        // the opening and closing delimiters are the same character
-        // (`**...**` vs `__...__`); for v1.1 we don't care about
-        // `**...__` style edge cases.
+        // Links: [text](url). Text gets the link color + underline;
+        // the brackets, parens, and url are hidden. The underline is
+        // added via .underlineStyle so it works alongside the font.
+        linkRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match = match else { return }
+            let fullRange = match.range(at: 0)
+            let openBracketRange = match.range(at: 0) // we'll narrow it below
+            // Rebuild manually because the shape is [text](url), not
+            // a simple three-group delimiter/content/delimiter.
+            let textRange = match.range(at: 1)
+            // The url is group 2; [text](url) means:
+            //   [  (1 char)  text  ]  (  url  )
+            // We can derive the bracket, paren, and url ranges by
+            // arithmetic from textRange and the full match range.
+            let openBracket = NSRange(location: textRange.location - 1, length: 1)
+            let closeBracket = NSRange(location: textRange.location + textRange.length, length: 1)
+            // url sits between '(' and ')' right after closeBracket.
+            // fullRange is [open..close+1+url+1], so url starts at
+            // closeBracket.upperBound + 1 and ends 1 before fullRange.upperBound.
+            let urlStart = closeBracket.location + closeBracket.length + 1
+            let urlEnd = fullRange.location + fullRange.length - 1
+            let urlRange = NSRange(location: urlStart, length: urlEnd - urlStart)
+            let openParen = NSRange(location: urlStart - 1, length: 1)
+            let closeParen = NSRange(location: urlEnd, length: 1)
+            _ = openBracketRange // silence unused warning
+
+            // Style the visible link text: blue + underline.
+            storage.addAttribute(.foregroundColor, value: linkColor, range: textRange)
+            storage.addAttribute(.underlineStyle,
+                                 value: NSUnderlineStyle.single.rawValue,
+                                 range: textRange)
+
+            // Hide the rest: [, ], (, ), and the url itself.
+            for r in [openBracket, closeBracket, openParen, closeParen, urlRange] {
+                storage.addAttribute(.font, value: hiddenFont, range: r)
+            }
+        }
+
+        // Bold: **text** or __text__.
         let boldFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
         boldRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
+            styleThreeGroupMatch(storage, match: match, contentFont: boldFont)
+        }
+
+        // Italic: *text* or _text_, with lookarounds that exclude the
+        // bold case.
+        let italicFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .italicFontMask)
+        for regex in [italicStarRegex, italicUnderscoreRegex] {
+            regex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+                guard let match = match else { return }
+                let fullRange = match.range(at: 0)
+                let openRange = match.range(at: 1)
+                let contentRange = match.range(at: 2)
+                let closeRange = match.range(at: 3)
+                // If the content range is already bold (because it's
+                // inside a `**...**` we styled earlier), skip — bold
+                // wins over italic. addAttribute would have made it
+                // bold via a wider attribute, so re-applying italic
+                // would just undo that. Better to leave it bold.
+                let existingFont = storage.attribute(.font, at: contentRange.location,
+                                                     effectiveRange: nil) as? NSFont
+                if existingFont?.fontDescriptor.symbolicTraits.contains(.bold) == true {
+                    return
+                }
+                storage.addAttribute(.font, value: italicFont, range: fullRange)
+                storage.addAttribute(.font, value: hiddenFont, range: openRange)
+                storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+                storage.addAttribute(.font, value: italicFont, range: contentRange)
+            }
+        }
+
+        // Blockquote: > with following space. Leading whitespace (if
+        // any) is kept, marker and following space are hidden, content
+        // uses the secondary label color to read as "quoted".
+        blockquoteRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match = match else { return }
             let fullRange = match.range(at: 0)
-            let openRange = match.range(at: 1)
-            let contentRange = match.range(at: 2)
-            let closeRange = match.range(at: 3)
-            storage.addAttribute(.font, value: boldFont, range: fullRange)
-            storage.addAttribute(.font, value: hiddenFont, range: openRange)
-            storage.addAttribute(.font, value: hiddenFont, range: closeRange)
-            storage.addAttribute(.font, value: boldFont, range: contentRange)
+            let leadingWS = match.range(at: 1)
+            let marker = match.range(at: 2)
+            let trailingWS = match.range(at: 3)
+            // The content range is everything from end-of-full-match
+            // to end-of-line. The simplest way: from
+            // fullRange.upperBound to the next newline or end of text.
+            let lineStart = fullRange.location
+            var lineEnd = text.unicodeScalars.count
+            let nsText = text as NSString
+            let searchRange = NSRange(location: fullRange.upperBound,
+                                      length: max(0, nsText.length - fullRange.upperBound))
+            let newlineRange = nsText.range(of: "\n", options: [], range: searchRange)
+            if newlineRange.location != NSNotFound {
+                lineEnd = newlineRange.location
+            }
+            let contentRange = NSRange(location: lineStart, length: lineEnd - lineStart)
+
+            // Style the whole blockquote line with secondary color
+            // (content color only; the leading whitespace keeps the
+            // default label color so indentation is visually distinct).
+            storage.addAttribute(.foregroundColor, value: blockquoteColor, range: contentRange)
+            // Hide marker and trailing whitespace.
+            storage.addAttribute(.font, value: hiddenFont, range: marker)
+            storage.addAttribute(.font, value: hiddenFont, range: trailingWS)
+            _ = leadingWS // preserved as default style
+        }
+
+        // Bullet list: hide the -, *, or + marker and following space.
+        // Leading whitespace stays so any indentation is preserved.
+        bulletListRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match = match else { return }
+            let marker = match.range(at: 2)
+            let trailingWS = match.range(at: 3)
+            storage.addAttribute(.font, value: hiddenFont, range: marker)
+            storage.addAttribute(.font, value: hiddenFont, range: trailingWS)
+        }
+
+        // Ordered list: hide the "1." / "2." marker and following space.
+        orderedListRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match = match else { return }
+            let marker = match.range(at: 2)
+            let trailingWS = match.range(at: 3)
+            storage.addAttribute(.font, value: hiddenFont, range: marker)
+            storage.addAttribute(.font, value: hiddenFont, range: trailingWS)
         }
 
         storage.endEditing()
