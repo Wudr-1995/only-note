@@ -147,22 +147,33 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
 // Applies visual styles to the textStorage based on markdown patterns.
 // The textView.string is never modified — we only adjust attributes, so
 // the underlying plain-text source is preserved exactly for save.
+//
+// We hide markdown delimiters (`#`, `**`, `` ` ``) by giving them a
+// near-zero font size. They're still part of the text — the cursor
+// can land on them, the user can delete them to demote a heading or
+// remove a bold — but they take essentially no visual space. Content
+// ranges get the proper style (heading sizes, bold weight, monospace).
 final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
     var isEnabled: Bool = false
 
+    // Headings: capture (1) the hashes, (2) the whitespace after them,
+    // and (3) the rest of the line so we can style each piece differently.
     private let headingRegex = try! NSRegularExpression(
-        pattern: "^(#{1,3})\\s+(.*)$",
+        pattern: "^(#{1,3})(\\s+)(.*)$",
         options: [.anchorsMatchLines])
     private let codeRegex = try! NSRegularExpression(
-        pattern: "`([^`]+)`",
+        pattern: "(`)([^`]+)(`)",
         options: [])
     private let boldRegex = try! NSRegularExpression(
-        pattern: "(\\*\\*|__)([^*_]+?)\\1",
+        pattern: "(\\*\\*|__)([^*_]+?)(\\*\\*|__)",
         options: [])
 
     private let baseFont = NSFont.systemFont(ofSize: 13)
     private let monoFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    private let codeColor = NSColor(calibratedRed: 0.78, green: 0.27, blue: 0.27, alpha: 1)
+    // 0.1pt is small enough to be visually invisible while still taking
+    // up the character's slot for selection and cursor placement.
+    private let hiddenFont = NSFont.systemFont(ofSize: 0.1)
+    private let codeColor = NSColor.systemRed
 
     func attach(to storage: NSTextStorage?) {
         storage?.delegate = self
@@ -186,48 +197,72 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
 
         storage.beginEditing()
 
+        // Reset everything to body defaults first so any earlier styles
+        // (from a previous highlight pass or pasted text) get cleared.
         storage.setAttributes([
             .font: baseFont,
             .foregroundColor: NSColor.labelColor
         ], range: fullRange)
 
-        // Headings: lines that start with 1–3 '#' characters. The whole
-        // line including the '#' gets the heading font — simpler than
-        // hiding the prefix and matches the user's mental model that
-        // the line is "the heading".
+        // Headings: style the entire line as the heading, then shrink
+        // the '#' prefix and the following whitespace to the hidden
+        // font so only the content renders as the heading visually.
         headingRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
             let lineRange = match.range(at: 0)
             let hashesRange = match.range(at: 1)
+            let spaceRange = match.range(at: 2)
+            let contentRange = match.range(at: 3)
+            let hashesLength = hashesRange.length
             let size: CGFloat
-            switch hashesRange.length {
+            switch hashesLength {
             case 1: size = 18
             case 2: size = 15
             case 3: size = 14
             default: size = 13
             }
-            storage.addAttribute(.font,
-                                 value: NSFont.systemFont(ofSize: size, weight: .bold),
-                                 range: lineRange)
+            let headingFont = NSFont.systemFont(ofSize: size, weight: .bold)
+            storage.addAttribute(.font, value: headingFont, range: lineRange)
+            storage.addAttribute(.font, value: hiddenFont, range: hashesRange)
+            storage.addAttribute(.font, value: hiddenFont, range: spaceRange)
+            // After all attributes are set, make sure the content's
+            // font wins (addAttribute is override-on-overlap, so this
+            // is belt-and-suspenders).
+            storage.addAttribute(.font, value: headingFont, range: contentRange)
         }
 
-        // Inline code: `text`. Monospaced + accent color so it stands
-        // out from prose. Applied before bold so the backticks don't
-        // get pulled into a bold regex match.
+        // Inline code: monospace + accent color for content, hidden
+        // backticks. Applied before bold so the backticks aren't
+        // consumed by a `**` regex match inside the content.
         codeRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
-            let range = match.range(at: 0)
-            storage.addAttribute(.font, value: monoFont, range: range)
-            storage.addAttribute(.foregroundColor, value: codeColor, range: range)
+            let fullRange = match.range(at: 0)
+            let openRange = match.range(at: 1)
+            let contentRange = match.range(at: 2)
+            let closeRange = match.range(at: 3)
+            storage.addAttribute(.font, value: monoFont, range: fullRange)
+            storage.addAttribute(.foregroundColor, value: codeColor, range: fullRange)
+            storage.addAttribute(.font, value: hiddenFont, range: openRange)
+            storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+            storage.addAttribute(.font, value: monoFont, range: contentRange)
         }
 
-        // Bold: **text** or __text__. The negative char class [^*_]
-        // keeps it from grabbing single-asterisk italics or running
-        // across nested delimiters.
+        // Bold: **text** or __text__. Style the whole match bold, then
+        // shrink the delimiters. Note: this regex doesn't enforce that
+        // the opening and closing delimiters are the same character
+        // (`**...**` vs `__...__`); for v1.1 we don't care about
+        // `**...__` style edge cases.
         let boldFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
         boldRegex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             guard let match = match else { return }
-            storage.addAttribute(.font, value: boldFont, range: match.range(at: 2))
+            let fullRange = match.range(at: 0)
+            let openRange = match.range(at: 1)
+            let contentRange = match.range(at: 2)
+            let closeRange = match.range(at: 3)
+            storage.addAttribute(.font, value: boldFont, range: fullRange)
+            storage.addAttribute(.font, value: hiddenFont, range: openRange)
+            storage.addAttribute(.font, value: hiddenFont, range: closeRange)
+            storage.addAttribute(.font, value: boldFont, range: contentRange)
         }
 
         storage.endEditing()
