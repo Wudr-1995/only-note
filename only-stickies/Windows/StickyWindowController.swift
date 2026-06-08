@@ -174,13 +174,25 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
         do {
             try store.writeNote(id: noteID, body: content)
-            // Update modifiedAt
             var db = try store.loadDatabase()
-            if var note = db.notes[noteID.uuidString] {
-                note.modifiedAt = Date()
-                db.notes[noteID.uuidString] = note
-                try store.saveDatabase(db)
+            if db.notes[noteID.uuidString] == nil {
+                // Defensive: note wasn't in the db yet (e.g. opened from
+                // file directly). Register it now so future restarts work.
+                let frame: Frame = (window?.frame).map {
+                    Frame(origin: $0.origin, size: $0.size)
+                } ?? Frame.defaultCentered(on: ScreenHelper.activeScreen())
+                db.notes[noteID.uuidString] = Note(
+                    id: noteID,
+                    color: SettingsStore.shared.defaultColor,
+                    frame: frame,
+                    pinned: false,
+                    createdAt: Date(),
+                    modifiedAt: Date()
+                )
+            } else {
+                db.notes[noteID.uuidString]?.modifiedAt = Date()
             }
+            try store.saveDatabase(db)
         } catch {
             NSLog("Failed to write note: \(error)")
         }

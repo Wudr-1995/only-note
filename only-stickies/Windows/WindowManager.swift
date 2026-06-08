@@ -41,8 +41,12 @@ final class WindowManager {
         )
         do {
             try store.writeNote(id: id, body: "")
+            // Also register the note in db.json so restoreAllNotes picks it up.
+            var db = try store.loadDatabase()
+            db.notes[id.uuidString] = note
+            try store.saveDatabase(db)
         } catch {
-            NSLog("Failed to create note file: \(error)")
+            NSLog("Failed to create note: \(error)")
             return nil
         }
 
