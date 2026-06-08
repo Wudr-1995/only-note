@@ -36,7 +36,7 @@ final class WindowManager {
         let id = UUID()
         let now = Date()
         let note = Note(
-            id: id, color: NoteColor.defaultValue, frame: frame, pinned: false,
+            id: id, color: SettingsStore.shared.defaultColor, frame: frame, pinned: false,
             createdAt: now, modifiedAt: now
         )
         do {

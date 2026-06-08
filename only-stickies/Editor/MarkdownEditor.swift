@@ -62,7 +62,7 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
             height: CGFloat.greatestFiniteMagnitude)
 
         textView.allowsUndo = true
-        textView.font = NSFont.systemFont(ofSize: 13)
+        textView.font = NSFont.systemFont(ofSize: CGFloat(SettingsStore.shared.defaultFontSize))
         textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.backgroundColor = .clear
         textView.drawsBackground = false
@@ -109,7 +109,7 @@ final class MarkdownEditor: NSView, NSTextViewDelegate {
 
     private func applyDisplayMode() {
         let defaultAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13),
+            .font: NSFont.systemFont(ofSize: CGFloat(SettingsStore.shared.defaultFontSize)),
             .foregroundColor: NSColor.labelColor
         ]
         if showsSource {
@@ -224,8 +224,14 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
         pattern: "^(\\s*)(>)(\\s+)",
         options: [.anchorsMatchLines])
 
-    private let baseFont = NSFont.systemFont(ofSize: 13)
-    private let monoFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    // The base font size comes from user settings; the heading sizes
+    // scale proportionally to the same ratio used at the original 13pt
+    // baseline (18/15/14/13 for h1/h2/h3/body).
+    private var baseSize: CGFloat { CGFloat(SettingsStore.shared.defaultFontSize) }
+    private var baseFont: NSFont { NSFont.systemFont(ofSize: baseSize) }
+    private var monoFont: NSFont {
+        NSFont.monospacedSystemFont(ofSize: max(8, baseSize - 1), weight: .regular)
+    }
     // 0.1pt is small enough to be visually invisible while still taking
     // up the character's slot for selection and cursor placement.
     private let hiddenFont = NSFont.systemFont(ofSize: 0.1)
@@ -328,13 +334,16 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
             let spaceRange = match.range(at: 2)
             let contentRange = match.range(at: 3)
             let hashesLength = hashesRange.length
-            let size: CGFloat
+            // Scale heading sizes proportionally to the user's base size.
+            // Original baseline was 13pt with h1=18, h2=15, h3=14.
+            let scale: CGFloat
             switch hashesLength {
-            case 1: size = 18
-            case 2: size = 15
-            case 3: size = 14
-            default: size = 13
+            case 1: scale = 18.0 / 13.0
+            case 2: scale = 15.0 / 13.0
+            case 3: scale = 14.0 / 13.0
+            default: scale = 1.0
             }
+            let size = baseSize * scale
             let headingFont = NSFont.systemFont(ofSize: size, weight: .bold)
             storage.addAttribute(.font, value: headingFont, range: lineRange)
             storage.addAttribute(.font, value: hiddenFont, range: hashesRange)

@@ -3,14 +3,38 @@ import Foundation
 final class SettingsStore {
     static let shared = SettingsStore()
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let kHasOnboarded = "hasOnboarded"
     private let kStoragePathBookmark = "storagePathBookmark"
-    private let kCustomStoragePath = "customStoragePath"
+    private let kDefaultColor = "defaultColor"
+    private let kDefaultFontSize = "defaultFontSize"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     var hasOnboarded: Bool {
         get { defaults.bool(forKey: kHasOnboarded) }
         set { defaults.set(newValue, forKey: kHasOnboarded) }
+    }
+
+    var defaultColor: NoteColor {
+        get {
+            if let raw = defaults.string(forKey: kDefaultColor),
+               let color = NoteColor(rawValue: raw) {
+                return color
+            }
+            return .yellow
+        }
+        set { defaults.set(newValue.rawValue, forKey: kDefaultColor) }
+    }
+
+    var defaultFontSize: Double {
+        get {
+            let value = defaults.double(forKey: kDefaultFontSize)
+            return value > 0 ? value : 13.0
+        }
+        set { defaults.set(newValue, forKey: kDefaultFontSize) }
     }
 
     var notesRootURL: URL {

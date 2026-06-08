@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
+        // action = nil routes Cmd+, through the responder chain to the
+        // SwiftUI Settings scene's standard showSettingsWindow: handler.
+        let settingsItem = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
                                    action: #selector(NSApplication.terminate(_:)),
                                    keyEquivalent: "q"))

@@ -28,6 +28,7 @@
 		930187022A7654B35FF81B8A /* TestStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B46BB027E9781FF2A601C25 /* TestStorage.swift */; };
 		94011E858780C38CCBE169C1 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67EE4E3A11EDDFA832221A0A /* SettingsStore.swift */; };
 		9FB25B182E7A767574182010 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504528330B98132C25DC90D1 /* HotkeyManager.swift */; };
+		BB979D463E6D7A8E6BBC122F /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */; };
 		BF429563387C982EAA696842 /* StickyWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C76531EA37F77893A075B50 /* StickyWindowController.swift */; };
 		D09AEA2C3CD0DE9379950407 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65BE108ABD58FBB5A841E2C6 /* AppDelegate.swift */; };
 		D578847436B2B4B6014DFE54 /* only_stickiesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E6617F355A63374D08269F /* only_stickiesApp.swift */; };
@@ -78,6 +79,7 @@
 		A9E6617F355A63374D08269F /* only_stickiesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = only_stickiesApp.swift; sourceTree = "<group>"; };
 		B2932EE74A936FD1BAD3D34A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteStoreTests.swift; sourceTree = "<group>"; };
+		DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
 		E2928B9F4874E401E399E156 /* only-stickiesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "only-stickiesTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F38970684186D15EECCC3873 /* NoteColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteColor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -184,6 +186,14 @@
 			path = System;
 			sourceTree = "<group>";
 		};
+		C843C28E50A232D53F95C549 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
 		D860C3F47032FF3E563DB4C2 /* Mocks */ = {
 			isa = PBXGroup;
 			children = (
@@ -207,6 +217,7 @@
 				907303C2758EFB3D4F66A8A2 /* only_stickiesTests.swift */,
 				D860C3F47032FF3E563DB4C2 /* Mocks */,
 				1BE6E32E505AD82C4358ABF8 /* Models */,
+				C843C28E50A232D53F95C549 /* Settings */,
 				2D7A90CED45530E6A16C1108 /* Storage */,
 			);
 			path = "only-stickiesTests";
@@ -320,6 +331,7 @@
 				40AC4075B75E76444E80073A /* NoteColorTests.swift in Sources */,
 				0737DF04BE77E4E0073705E5 /* NoteStoreTests.swift in Sources */,
 				421FE51BFB2A8E3FF49990F4 /* NoteTests.swift in Sources */,
+				BB979D463E6D7A8E6BBC122F /* SettingsStoreTests.swift in Sources */,
 				930187022A7654B35FF81B8A /* TestStorage.swift in Sources */,
 				FC4A2EA224DA150B9A98D5D4 /* TitleExtractorTests.swift in Sources */,
 				7DF6A11470F0A45D5ADD589D /* only_stickiesTests.swift in Sources */,
