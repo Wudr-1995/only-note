@@ -4,10 +4,8 @@
 // decorations that hide markdown delimiters and style the visible text.
 // Designed to be bundled as part of editor.js (esbuild IIFE).
 //
-// Phase 3a: this file is exported as a CodeMirror Extension (ViewPlugin).
-// Phase 3b: editor.js will import { markdownDecorations } and add it to
-// the extension list, and the matching .cm-* classes will be styled in
-// editor.css.
+// Imported by editor.js and added to the EditorView extensions; the
+// matching .cm-* classes are styled in only-stickies/Editor/Resources/editor.css.
 
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
