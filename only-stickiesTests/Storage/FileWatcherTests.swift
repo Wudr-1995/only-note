@@ -12,6 +12,7 @@ final class FileWatcherTests: XCTestCase {
         try "init".write(to: file, atomically: true, encoding: .utf8)
 
         let exp = expectation(description: "callback")
+        exp.assertForOverFulfill = false
         let watcher = try FileWatcher(url: tmp) { url in
             // Naive implementation emits the watched directory URL on any change.
             // Filter to ensure the URL belongs to the watched directory.

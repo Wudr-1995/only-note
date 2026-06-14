@@ -103,11 +103,22 @@ final class WindowManager {
     // MARK: - Delete
 
     func deleteNote(id: UUID) {
-        // Move .md to trash
+        // Move .md to trash; fall back to permanent delete if Trash is
+        // unavailable (e.g. external volume).
         if let url = try? store.noteURL(for: id) {
-            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            } catch {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                } catch let deleteError {
+                    NSLog("Failed to delete note file: \(deleteError)")
+                }
+            }
         }
-        // Remove from db
+        // Remove from db even if file deletion failed — otherwise the
+        // user can never delete this note. The worst case is a single
+        // orphan .md file, which is better than a stuck note.
         do {
             var db = try store.loadDatabase()
             db.notes.removeValue(forKey: id.uuidString)
@@ -142,6 +153,15 @@ final class WindowManager {
     // MARK: - External Reload
 
     private func handleExternalChange() {
+        // Skip events that fire as a direct result of our own
+        // writeNote / saveDatabase. Without this, every keystroke
+        // round-trips through the file watcher and gets pushed back
+        // into the editor via setContent, which resets the caret to
+        // the start of the document.
+        if NoteStore.isWithinSelfWriteSuppressionWindow() {
+            return
+        }
+
         // Debounce: events can fire multiple times for one save
         let now = Date()
         guard now.timeIntervalSince(lastExternalCheck) > 0.3 else { return }

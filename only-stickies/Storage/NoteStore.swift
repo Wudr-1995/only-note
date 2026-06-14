@@ -5,6 +5,26 @@ final class NoteStore {
     let notesURL: URL
     let dbURL: URL
 
+    // Set by `writeNote` / `saveDatabase` right before they touch
+    // the filesystem. WindowManager's FileWatcher reads this and
+    // ignores events that arrive within `selfWriteSuppressionWindow`
+    // of a self-write — otherwise every keystroke would round-trip
+    // through write → FileWatcher → setContent → reset the cursor.
+    //
+    // Process-wide (static) so any code path that ends up writing
+    // — StickyWindowController.didChangeContent, db.json save, etc.
+    // — automatically marks the window for the watcher to skip.
+    private static var lastSelfWriteTime: Date = .distantPast
+    static let selfWriteSuppressionWindow: TimeInterval = 0.5
+
+    static func recordSelfWrite() {
+        lastSelfWriteTime = Date()
+    }
+
+    static func isWithinSelfWriteSuppressionWindow() -> Bool {
+        Date().timeIntervalSince(lastSelfWriteTime) < selfWriteSuppressionWindow
+    }
+
     init(rootURL: URL) throws {
         self.rootURL = rootURL
         self.notesURL = rootURL.appendingPathComponent("notes")
@@ -28,6 +48,7 @@ final class NoteStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(db)
+        Self.recordSelfWrite()
         try data.write(to: dbURL, options: .atomic)
     }
 
@@ -44,6 +65,7 @@ final class NoteStore {
 
     func writeNote(id: UUID, body: String) throws {
         let url = try noteURL(for: id)
+        Self.recordSelfWrite()
         try body.data(using: .utf8)!.write(to: url, options: .atomic)
     }
 
