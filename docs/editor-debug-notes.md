@@ -2,7 +2,7 @@
 
 > 记录 `editor-build/src/decorations.js` + `editor-build/src/editor.js` 在实时 markdown 预览改造过程中遇到并解决过的问题，以及当前现状和之后计划。
 >
-> 状态：本文档已补充到 2026-06-14 的 Editor Web Core 抽离、source/live 切换、fenced code / blockquote / code block 连续渲染修复。早期 `Decoration.line` 路线已被后续实现替换为更保守的 `Decoration.mark` + 局部 replace/widget 方案。
+> 状态：本文档已补充到 2026-06-14 的 Editor Web Core 抽离、source/live 切换、fenced code / blockquote / code block 连续渲染修复、列表 marker 可见策略，以及禁用 WKWebView `beforeinput` 拦截后的输入恢复。早期 `Decoration.line` 路线已被后续实现替换为更保守的 `Decoration.mark` + 局部 replace/widget 方案。
 
 ---
 
@@ -110,6 +110,26 @@
 - `Cmd+E` 现在真正切换 source/live：source 模式禁用 live preview decorations。
 - `editor-build/dev/index.html` 提供浏览器调试入口。
 
+### 8. 列表 marker 回车后隐藏
+
+**症状**：有序列表或无序列表中按 Enter 生成下一项后，`-` / `2.` 这类 marker 会被隐藏，用户看起来像已经不在列表中。
+
+**根因**：早期 live preview 把 `ListMark` 当成普通 Markdown delimiter 隐藏。静态 inactive 行这样看起来接近 preview，但列表 marker 实际上是结构性编辑锚点；如果 WKWebView selection / decoration 更新有短暂偏差，新生成的列表项就会被当成 inactive 行处理，导致 marker 消失。
+
+**修复**：`ListMark` 不再使用 `Decoration.replace` 隐藏。有序 / 无序 marker 始终可见，作为列表编辑锚点。
+
+**测试**：`editor-build/test/editorDom.test.js` 覆盖 inactive bullet / ordered marker，以及 `insertNewlineContinueMarkup` 生成的新列表项 marker。
+
+### 9. WKWebView 无法编辑
+
+**症状**：重新构建后，真机 WKWebView 中编辑器无法输入或输入被吞掉。
+
+**根因**：自定义 `beforeinput` capture-phase 拦截补丁会阻止 WKWebView 的原生输入路径，再手动 dispatch CodeMirror transaction。这个补丁曾用于绕开 WebKit selection 折返，但真实 WKWebView 输入行为与 jsdom/Chromium 不完全一致，容易造成输入被拦截后没有正确落入编辑器。
+
+**修复**：`boot.js` 不再安装 `installWebKitBeforeInputPatch(view)`。当前只保留 `createWebKitSelectionGuard`，文本输入交回 CodeMirror 原生处理。
+
+**测试**：`editor-build/test/architecture.test.js` 明确禁止 `boot.js` 重新安装 WebKit `beforeinput` 拦截补丁。
+
 ---
 
 ## 当前现状
@@ -120,7 +140,7 @@
 - 光标不在飞、不再跳到 0
 - `# Heading`、`## Heading` 等 ATX 标题字号正确，活动行也保持
 - `**strong**` / `*em*` / `` `inline` `` 行内样式
-- `- bullet` 列表（list mark 被 hide，CSS 占位）
+- `- bullet` / `1. ordered` 列表 marker 保持可见，作为编辑锚点
 - 围栏代码块（` ```js\nfoo\n``` `）整块浅灰底 + 等宽
 - 缩进式代码块（4 空格）
 - 引用（`> ...`）连续行共享左边框，活动行也不断
@@ -129,17 +149,18 @@
 
 ### 已知缺陷 / 技术债
 
-- `BulletWidget` / `OrderedBulletWidget` 已移除；列表目前只隐藏原始 marker，还没有漂亮的 bullet 占位。
+- `BulletWidget` / `OrderedBulletWidget` 已移除；列表目前保留原始 marker，还没有漂亮的 bullet 占位。
 - `minimalDecorations()` A/B 测试插件已移除。
 - `editor.js` 已拆薄，诊断日志通过 host bridge 进入 Swift。
-- 列表用纯 `addHide` 把 `-` / `*` 整个 hide 掉，没有 bullet 字符占位。视觉上 `ListItem` 前面是空的，可以接受但不漂亮。
+- 列表 marker 目前选择保持可见，不做 bullet widget 替换。视觉更接近 source，但交互稳定性更好。
 - 没有键盘加速键：粗体、斜体、链接、代码块等 Markdown 快捷输入还没接。
 - 没有图片语法（`![](url)`）支持。
 
 ### 残留的诊断框架
 
 - `reportToSwift` / `reportError` / `reportLog` 三个函数保留——以后再有 bug 排查还能用。
-- 之前加的 `selectionGuard` 里的 `dlog` 输出还有，能在日志里看到 `selectionGuard: dropped spurious select→0`，方便确认 guard 还在工作。
+- `selectionGuard` 里的日志还在，能在日志里看到 `selectionGuard: dropped spurious select→0`，方便确认 guard 还在工作。
+- WKWebView `beforeinput` 拦截补丁仍保留在 `platformPatches/webkitSelectionPatch.js` 文件中作为历史参考，但不再由 `boot.js` 安装。
 - `decorations.js` 的 visit 整体还在 `try { ... } catch (err) { reportError(`visit(${name})`, err); }` 包住，单个节点出错不会让整个 walker 抛——保留。
 
 ---
@@ -148,10 +169,10 @@
 
 ### 短期（清理 + 收尾）
 
-1. **删死代码**
-1. **回归测试**：继续用真机覆盖各种 markdown 场景：嵌套引用、列表嵌套、混合内容、长文档。
-2. **Electron spike**：在 `experiments/electron-shell/` 中复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
-3. **代码高亮**：fenced code 目前只做块级背景和等宽字体，尚未按语言做语法高亮。
+1. **按 `docs/editor-regression-checklist.md` 跑 WKWebView / Electron 对照**：覆盖输入、source/live、heading、quote、inline code、fenced code、list、中文输入。
+2. **删死代码**：评估是否彻底移除未安装的 `installWebKitBeforeInputPatch`，或继续保留为历史参考。
+3. **Electron spike**：继续用 `editor-build/electron/` 复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
+4. **代码高亮**：fenced code 目前只做块级背景和等宽字体，尚未按语言做语法高亮。
 
 ### 中期
 

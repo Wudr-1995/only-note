@@ -1,0 +1,202 @@
+# Editor Regression Checklist
+
+> Purpose: keep WKWebView and Electron editor behavior comparable while the
+> Editor Web Core is being stabilized. Run this after changes to
+> `editor-build/src/decorations.js`, `editor-build/src/boot.js`,
+> `editor-build/src/platformPatches/`, `only-stickies/Editor/MarkdownEditor.swift`,
+> or the editor CSS.
+
+## Current Architecture Baseline
+
+- Product shell: Swift/AppKit `NSPanel` + `WKWebView`.
+- Editor core: CodeMirror 6 modules under `editor-build/src/`.
+- WKWebView-specific behavior:
+  - enabled: `createWebKitSelectionGuard`
+  - disabled: custom `beforeinput` interception
+- Electron status: spike harness only, not product shell.
+- Bundle rule: after JS/CSS editor changes, run `cd editor-build && npm run build`.
+- Runtime rule: existing sticky windows do not hot reload the rebuilt bundle; quit and reopen the app before manual verification.
+
+## Automated Checks
+
+Run from repo root unless a command says otherwise.
+
+```sh
+cd editor-build
+npm test
+npm run build
+```
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project only-stickies.xcodeproj \
+  -scheme only-stickies \
+  -configuration Debug \
+  -destination 'platform=macOS' \
+  -derivedDataPath build/DerivedData \
+  build
+```
+
+Optional Electron smoke:
+
+```sh
+cd editor-build
+ONLY_STICKIES_ELECTRON_SMOKE=1 npm run electron:dev
+```
+
+## Manual WKWebView Checklist
+
+Use the Debug build at:
+
+```text
+build/DerivedData/Build/Products/Debug/only-stickies.app
+```
+
+Before testing, quit any already-running app instance and reopen the Debug build.
+
+### Basic Editing
+
+- Type plain English text continuously for at least 20 characters.
+- Type Chinese text through IME composition.
+- Press Enter several times between normal lines.
+- Use Backspace across a line boundary.
+- Paste multi-line plain text.
+- Confirm text persists after closing and reopening the sticky.
+
+Expected:
+
+- Characters appear once.
+- Cursor stays where typed.
+- No input freezes.
+- No recently typed text disappears after save/file watcher events.
+
+### Source / Live Mode
+
+- Press `Cmd+E` to enter source mode.
+- Edit raw Markdown.
+- Press `Cmd+E` again to return to live mode.
+
+Expected:
+
+- Source mode shows raw Markdown markers.
+- Live mode restores decorations.
+- Cursor remains editable after both toggles.
+
+### Headings
+
+Input:
+
+```markdown
+# Heading
+## Heading 2
+```
+
+Expected:
+
+- Inactive heading markers are hidden in live mode.
+- Heading text is styled.
+- Active heading line remains editable and does not jump to document start.
+
+### Blockquote
+
+Input:
+
+```markdown
+> a
+>
+> b
+```
+
+Steps:
+
+- Type `> a`, press Enter.
+- Confirm a continued `>` line appears.
+- Press Enter on an empty quote line.
+
+Expected:
+
+- Quote text is styled.
+- Empty quote line has visible quote styling, not a blank dead line.
+- Pressing Enter on an empty quote line exits quote mode cleanly.
+
+### Inline Code
+
+Input:
+
+```markdown
+`code`
+```
+
+Expected:
+
+- Backticks hide when inactive.
+- Code text remains visible and styled.
+- Editing inside the inline code does not freeze input.
+
+### Fenced Code
+
+Input:
+
+````markdown
+```python
+import pathlib
+print(pathlib.Path.cwd())
+```
+````
+
+Expected:
+
+- Opening fence and language hide when inactive.
+- Closing fence is visible when active.
+- Code block rows share a continuous block background.
+- Typing inside the code block remains editable.
+
+### Lists
+
+Input:
+
+```markdown
+- a
+- b
+
+1. a
+2. b
+```
+
+Steps:
+
+- Type `- a`, press Enter.
+- Type another item.
+- Press Enter on an empty list item.
+- Repeat with `1. a`.
+
+Expected:
+
+- Bullet and ordered markers stay visible as editing anchors.
+- Continued list marker after Enter is visible.
+- Empty list item Enter exits the list cleanly.
+- Cursor does not disappear or jump to the start.
+
+## Electron Spike Comparison
+
+Run:
+
+```sh
+cd editor-build
+npm run electron:dev
+```
+
+Use the same manual checklist above inside the Electron spike window.
+
+Record differences in `docs/editor-debug-notes.md` under a dated entry:
+
+- Scenario
+- WKWebView result
+- Electron result
+- Whether the difference points to Web Core, WKWebView host, or Electron host
+
+Decision rule:
+
+- If a bug reproduces in both WKWebView and Electron, treat it as Editor Web Core.
+- If a bug reproduces only in WKWebView, inspect Swift/WKWebView host and WebKit patches first.
+- If a bug reproduces only in Electron, keep it inside the spike and do not change the product shell.
