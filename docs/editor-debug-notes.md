@@ -1,0 +1,182 @@
+# only-stickies 实时预览编辑器 — 调试笔记
+
+> 记录 `editor-build/src/decorations.js` + `editor-build/src/editor.js` 在实时 markdown 预览改造过程中遇到并解决过的问题，以及当前现状和之后计划。
+>
+> 状态：本文档已补充到 2026-06-14 的 Editor Web Core 抽离、source/live 切换、fenced code / blockquote / code block 连续渲染修复。早期 `Decoration.line` 路线已被后续实现替换为更保守的 `Decoration.mark` + 局部 replace/widget 方案。
+
+---
+
+## 背景
+
+`only-stickies` 用 `WKWebView` + CodeMirror 6（通过 esbuild 打包成 `codemirror.bundle.js`）作为 sticky note 的编辑器。目标体验是 **Obsidian 风格的实时预览**：
+
+- 标题、行内 `**`/`*`/`` ` ``、列表标记、围栏代码块、引用——都按渲染后的样式显示
+- 标记符号（`#`、`**`、`` ` ``、`>`、`-`、`` ``` ``）本身被隐藏
+- 用户当前正在编辑的行：标记符号**保持显示**（方便继续编辑），但**行级样式**（字号、底色、边框）仍生效
+- 围栏代码块和缩进式代码块有浅灰底 + 等宽字体
+- 引用（`>`）连续行共享一条左边框
+
+实现由 `editor-build/src/decorations.js` 提供一个 `ViewPlugin`，每帧扫描 `@lezer/markdown` 的语法树，把隐藏 / 标记翻译成 CM6 的 `Decoration.replace` / `Decoration.mark` / 少量 widget。后续避免再使用 `Decoration.line` 做块级样式，因为它在 WKWebView 中会触发行元素重渲染并干扰光标。
+
+---
+
+## 遇到并解决的问题
+
+按调试顺序：
+
+### 1. 光标跳到 0：WKWebView 触发的 spurious `select→0` 事务
+
+**症状**：在任何空文档上输入 `#`，下一个字符会插到 `#` 之前；多打几个字符就成 `olleh#` 这种反序。
+
+**根因**：`Decoration.replace({})` 是 atomic 范围——光标不能停在里面。CM6 在 replace 范围末尾、文档末尾或某些边界上自动产生一个 `userEvent=select` 的事务把光标拉到范围之前。`WKWebView` 还会自己派发一个 `selectionchange` 把 DOM selection 折叠到 0，CM6 把它再翻译成 `select` 事务。
+
+**修复**：`editor.js` 里加 `EditorState.transactionFilter.of(...)` 过滤掉"前一个 selection 不在 0、当前 select 到 0、doc 非空"的纯 select 事务（保留带子类型的 `select.pointer` / `select.keyboard`）。
+
+**位置**：`editor.js` 的 `selectionGuard`（约 69–82 行）。
+
+---
+
+### 2. setDomSelectionToState 的 TreeWalker 走错位
+
+**症状**：每次 `beforeinput` 派发后，DOM 的光标被推到 (DIV, 1) 之类的位置而不是 state 实际指向的字符。
+
+**根因**：原来手写的 `TreeWalker` 只遍历 text 节点、累加 `textContent.length`，假设 state 偏移和 DOM 偏移 1:1。但 `Decoration.replace({})` 把字符从 DOM 里拿掉了，state 还在数这些字符，于是 walker 找到的容器和 `s.head` 对不上。
+
+**修复**：换成 CM6 自带的 `view.domAtPos(pos, side)`，它会正确处理 replace 范围和换行。
+
+**位置**：`editor.js` 的 `setDomSelectionToState`（约 99–144 行）。
+
+---
+
+### 3. 围栏代码块不显示：mark 和 replace 范围冲突
+
+**症状**：输入三连反引号围栏，背景色和等宽字体都没了，光标在块内还会乱跳。
+
+**根因**：围栏块原先用 `Decoration.mark({ class: 'cm-code-block' })` 包整个 `[node.from, node.to)`，但同一范围的 `Decoration.replace({})` 也在 CodeMark / CodeInfo 上加。CM6 的 RangeSet 解析重叠时 replace 胜出，结果整块被刷成只剩 fence 的空行，里面的 `foo` 不见。
+
+**修复**：把 mark 的范围缩到 `[firstCodeMark.to, lastCodeMark.from)`——只包两段 fence 之间的内容。
+
+**位置**：`decorations.js` 的 `FencedCode` 分支。
+
+---
+
+### 4. 引用不连续 + 出现多余的 `>`
+
+**症状**（2026-06-11 16:23 之后日志）：
+- 输入 `> quota` 回车继续输入，新内容能渲染成引用，但多一个 `>` 露出来
+- 上下连续的引用行左边框不是一条连续的竖线
+
+**根因**：
+- **多余的 `>`**：`lezer/markdown` 把多行 blockquote 拆成 `QuoteMark[0,1)` + `Paragraph[2,N)` 的结构，**内层**的 `>` 是 Paragraph 的子节点。`forEachChild(Blockquote, ...)` 只遍历直接子节点，所以内层 `>` 完全没被 hide。
+- **不连续**：活动行（`cm-activeLine`）默认会隐藏内联 mark。如果用 `Decoration.mark({ class: 'cm-blockquote' })`，光标所在那行就丢了 class，左边框断掉。
+
+**修复**：
+- 块级（heading / code block / blockquote）改用 `Decoration.line({ attributes: { class } })`——line 装饰不受 active-line 隐藏规则影响。
+- 新增独立的 `QuoteMark` 叶子处理器，由 visit 递归保证把外层 + 内层的 `>` 都 hide 掉。
+
+**位置**：`decorations.js` 的 QuoteMark 处理（~324 行）+ heading / FencedCode / Blockquote 三个块级分支。
+
+---
+
+### 5. RangeSetBuilder "sorted by from, startSide" 错误
+
+**症状**（2026-06-12 11:03 日志）：`JS error: add(9,32,i): Ranges must be added sorted by from position and startSide`，所有渲染都错乱。
+
+**根因**：CM6 内部 `Decoration.line` 的 `startSide` 固定为 `Side.Line = -200000000`，`Decoration.replace` 的 `startSide` 是 `Side.NonIncStart - 1 = 499999999`。先加 replace（高 startSide）再加 line（低 startSide）就违反升序。
+
+**修复**：
+- 三个块级分支的顺序全部倒过来：先加 `Decoration.line`，再调 `addHide` 加 replace。这样后续的 replace 会走进 builder 的 `nextLayer`（不抛错），但仍在最终 RangeSet 里。
+- 顺手把 `add()` 改成只在 `builder.add` 成功时更新 `lastFrom`，避免失败污染后续状态。
+
+**位置**：`decorations.js` 的 `add()` (~209 行) + heading / FencedCode / Blockquote 三个块级分支。
+
+### 6. `Decoration.line` 继续触发 WKWebView 光标/重绘问题
+
+**症状**：即使解决排序问题，标题、引用、代码块等块级装饰在 WKWebView 中仍容易造成行 DOM 重渲染，进而让可见光标与 CM6 state selection 脱节。
+
+**根因**：`Decoration.line` 会改变行容器 class；WebKit 对 contentEditable 行容器替换较敏感，容易在输入事务后把 DOM selection 折到行首。之前的 `beforeinput` / `selectionGuard` 能兜住一部分，但块级行装饰本身仍是高风险触发点。
+
+**修复**：块级视觉改成 `Decoration.mark` 覆盖实际内容区域，隐藏 markdown 标记时用 `Decoration.replace`，空引用行用一个极小的 widget 作为 `.cm-blockquote` 渲染锚点。代码块连续背景通过 `.cm-code-block { display: inline-block; width: 100%; }` 实现，而不是回到 line decoration。
+
+### 7. Editor Web Core 抽离与 source/live 模式
+
+**目标**：为未来 Electron spike 做准备，但不立即迁移整体应用。
+
+**修复/改造**：
+- `editor.js` 收窄为全局 API 包装层。
+- `boot.js` 负责 CodeMirror 创建、mode reconfigure、change 回调。
+- `hostBridge.js` 是唯一允许直接访问 `window.webkit` 的模块。
+- `platformPatches/webkitSelectionPatch.js` 隔离 WKWebView 专属光标补丁。
+- `Cmd+E` 现在真正切换 source/live：source 模式禁用 live preview decorations。
+- `editor-build/dev/index.html` 提供浏览器调试入口。
+
+---
+
+## 当前现状
+
+### 正常的部分（已在真机测过）
+
+- 普通文本编辑、撤销 / 重做、复制粘贴
+- 光标不在飞、不再跳到 0
+- `# Heading`、`## Heading` 等 ATX 标题字号正确，活动行也保持
+- `**strong**` / `*em*` / `` `inline` `` 行内样式
+- `- bullet` 列表（list mark 被 hide，CSS 占位）
+- 围栏代码块（` ```js\nfoo\n``` `）整块浅灰底 + 等宽
+- 缩进式代码块（4 空格）
+- 引用（`> ...`）连续行共享左边框，活动行也不断
+- 内层 `>` 全部隐藏
+- 不同颜色的 dark mode（`@media (prefers-color-scheme: dark)`）
+
+### 已知缺陷 / 技术债
+
+- `BulletWidget` / `OrderedBulletWidget` 已移除；列表目前只隐藏原始 marker，还没有漂亮的 bullet 占位。
+- `minimalDecorations()` A/B 测试插件已移除。
+- `editor.js` 已拆薄，诊断日志通过 host bridge 进入 Swift。
+- 列表用纯 `addHide` 把 `-` / `*` 整个 hide 掉，没有 bullet 字符占位。视觉上 `ListItem` 前面是空的，可以接受但不漂亮。
+- 没有键盘加速键：粗体、斜体、链接、代码块等 Markdown 快捷输入还没接。
+- 没有图片语法（`![](url)`）支持。
+
+### 残留的诊断框架
+
+- `reportToSwift` / `reportError` / `reportLog` 三个函数保留——以后再有 bug 排查还能用。
+- 之前加的 `selectionGuard` 里的 `dlog` 输出还有，能在日志里看到 `selectionGuard: dropped spurious select→0`，方便确认 guard 还在工作。
+- `decorations.js` 的 visit 整体还在 `try { ... } catch (err) { reportError(`visit(${name})`, err); }` 包住，单个节点出错不会让整个 walker 抛——保留。
+
+---
+
+## 之后计划
+
+### 短期（清理 + 收尾）
+
+1. **删死代码**
+1. **回归测试**：继续用真机覆盖各种 markdown 场景：嵌套引用、列表嵌套、混合内容、长文档。
+2. **Electron spike**：在 `experiments/electron-shell/` 中复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
+3. **代码高亮**：fenced code 目前只做块级背景和等宽字体，尚未按语言做语法高亮。
+
+### 中期
+
+1. **接回 bullet widget**（按需）
+   - `BulletWidget.eq` 写得正确（return `other instanceof BulletWidget`），理论上次次重建也能复用 DOM
+   - `OrderedBulletWidget` 也类似
+   - 但要先把 `addHide` 换成 `addReplaceWithWidget`，并在新一轮真机测试里**特别盯光标**（task #67 的惨痛教训）
+2. **快捷键**：⌘B / ⌘I / ⌘K / ⌘E 之类
+3. **图片语法**：`![alt](url)` 解析 + 显示
+
+### 长期（task #47 + 后续）
+
+- **Phase 5**：删掉旧 `NSTextView` 的 editor 代码（`only-stickies/Editor/MarkdownEditor.swift` 现在的 NSTextView 实现如果还在的话）。当前已经是 WKWebView 主用，但 Swift 侧可能还有兜底逻辑。
+- **性能**：长文档（>1000 行）下每帧重 build decorations 可能卡。需要测一下，必要时按视口 / 按需增量。
+- **CSP / 安全**：现在 WKWebView 加载本地 HTML + 内联 bundle 没问题。如果以后要支持富文本（图片外链、HTML 块），要重新评估。
+- **iOS 化**（如果产品方向要的话）：当前架构 SwiftUI + WKWebView 跨平台成本低，但 NSPanel 那些 macOS-only 的窗体管理要重写。
+
+---
+
+## 关联任务（task system）
+
+最后状态：
+
+- #46 [in_progress] Phase 4: test and verify on real machine
+- #47 [pending] Phase 5: clean up NSTextView code
+- 其他 #42-#81 全部 completed
+
+调试过程衍生的诊断任务（#65–#80）也都标 completed 了——它们只是排查路径上的脚手架，不是产品功能。
