@@ -32,7 +32,7 @@ final class HotkeyManager {
         guard installStatus == noErr else { return false }
         self.eventHandlerRef = installedRef
 
-        var hotKeyID = EventHotKeyID(signature: signature, id: 1)
+        let hotKeyID = EventHotKeyID(signature: signature, id: 1)
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
                                          GetApplicationEventTarget(), 0, &hotKeyRef)
         if status != noErr {
