@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>only-stickies Electron Spike</title>
+  <link rel="stylesheet" href="../../only-stickies/Editor/Resources/editor.css">
+  <style>
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: #f3f3f0;
+      color: #111;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .toolbar {
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 48px;
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.14);
+      background: #fff;
+    }
+
+    .toolbar button {
+      border: 1px solid rgba(0, 0, 0, 0.2);
+      border-radius: 6px;
+      background: #fff;
+      color: #111;
+      font: inherit;
+      padding: 4px 10px;
+    }
+
+    .toolbar button[aria-pressed="true"] {
+      background: #111;
+      color: #fff;
+    }
+
+    #editor {
+      height: calc(100% - 48px);
+      background: #fff9c8;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button type="button" id="live" aria-pressed="true">Live</button>
+    <button type="button" id="source" aria-pressed="false">Source</button>
+    <button type="button" id="sample">Sample</button>
+  </div>
+  <div id="editor" class="sticky-editor"></div>
+
+  <script type="module" src="./renderer.js"></script>
+</body>
+</html>
