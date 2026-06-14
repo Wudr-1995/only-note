@@ -10,47 +10,22 @@
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-
-// --- Widgets ---------------------------------------------------------------
-
-// Renders the bullet glyph (`•`) that replaces a hidden `-` / `*` / `+`
-// list marker. CSS in Phase 3b will style `.cm-bullet-glyph` for color
-// and spacing.
-class BulletWidget extends WidgetType {
-  toDOM() {
-    const el = document.createElement('span');
-    el.className = 'cm-bullet-glyph';
-    el.textContent = '•';
-    return el;
-  }
-  // Don't capture pointer events — clicks should pass through to the
-  // editor so the cursor can be placed at the bullet position.
-  ignoreEvent() {
-    return true;
-  }
-}
-
-// Ordered list markers (`1.`, `2.`, ...). Each widget instance carries
-// its 1-based index in the list and renders the literal marker text,
-// so the list reads correctly even before any CSS counters are wired
-// up. CSS in editor.css colors and spaces `.cm-ordered-bullet-glyph`.
-class OrderedBulletWidget extends WidgetType {
-  constructor(index) {
-    super();
-    this.index = index;
-  }
-  toDOM() {
-    const el = document.createElement('span');
-    el.className = 'cm-ordered-bullet-glyph';
-    el.textContent = `${this.index}. `;
-    return el;
-  }
-  ignoreEvent() {
-    return true;
-  }
-}
+import { createHostBridge } from './hostBridge.js';
 
 // --- Helpers ---------------------------------------------------------------
+
+class EmptyBlockquoteWidget extends WidgetType {
+  toDOM() {
+    const element = document.createElement('span');
+    element.className = 'cm-blockquote cm-blockquote-empty';
+    element.textContent = '\u200b';
+    return element;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
 
 // Build a `from` -> class map for headings so we can decorate a line
 // based on its level (1..6). Covers both `# foo` (ATX) and
@@ -88,9 +63,6 @@ function contentRange(node) {
   if (!node.firstChild) {
     return null;
   }
-  // The first/last children of emphasis/strong/inline-code are the
-  // opening and closing EmphasisMark/CodeMark. The content lives
-  // strictly inside them.
   const first = node.firstChild;
   const last = node.lastChild;
   const from = first.to;
@@ -101,17 +73,69 @@ function contentRange(node) {
   return { from, to };
 }
 
+// Advance `from` past any whitespace characters up to `to`.
+function skipWhitespace(doc, from, to) {
+  let pos = from;
+  while (pos < to) {
+    const ch = doc.sliceString(pos, pos + 1);
+    if (ch !== ' ' && ch !== '\t') break;
+    pos++;
+  }
+  return pos;
+}
+
 // --- The walker ------------------------------------------------------------
+
+function reportError(host, context, err) {
+  const stack = (err && err.stack) || '(no stack)';
+  const firstFrame = stack.split('\n').slice(0, 3).join(' | ');
+  host.emit('error', { text: `${context}: ${err && err.message} :: ${firstFrame}` });
+}
 
 // Walks the syntax tree, pushing decorations into `builder` in
 // non-decreasing `from` order. The cursor's pre-order traversal
 // naturally satisfies the RangeSetBuilder contract.
-function buildDecorations(view) {
+//
+// `visit()` and `add()` are both wrapped in try/catch so that a
+// single bad node or a single RangeSetBuilder violation only drops
+// the offending decoration — the rest of the walk continues. This
+// keeps the editor responsive even on tree shapes we don't yet
+// handle.
+//
+// Cursor-on-line rule (Obsidian live preview):
+// `Decoration.replace({})` creates an *atomic* range — the cursor
+// can't be placed inside it, and if the doc ends with a replaced
+// range, the cursor that should be at the end is pulled to before
+// the range. That broke `# ` typing: replacing the `#` while the
+// cursor was at end-of-doc=1 pulled it to 0, so the next character
+// got inserted before the `#`. Fix: don't hide marks on the line
+// (or, for multi-line blocks, in the block) that contains the
+// cursor or selection. Caller passes the cursor/selection lines so
+// `addHide()` can skip the replace and leave the raw mark visible
+// while the user is editing that line.
+function buildDecorations(view, host) {
   const builder = new RangeSetBuilder();
   const tree = syntaxTree(view.state);
   if (!tree) {
     return builder.finish();
   }
+
+  // Active lines: any line containing the selection head or anchor.
+  // A mark whose start position is on an active line is *not* hidden
+  // — the raw markdown stays visible so the user can edit it. We
+  // also keep an `isInActiveRange` predicate for block-level nodes
+  // (Setext headings, fenced code) where the cursor anywhere inside
+  // the block should keep the whole block raw.
+  const sel = view.state.selection.main;
+  const doc = view.state.doc;
+  const headLine = doc.lineAt(sel.head).number;
+  const anchorLine = sel.anchor === sel.head ? headLine : doc.lineAt(sel.anchor).number;
+  const activeLines = new Set([headLine, anchorLine]);
+  const isOnActiveLine = (pos) => activeLines.has(doc.lineAt(pos).number);
+  const isInActiveRange = (from, to) => {
+    return (sel.head >= from && sel.head <= to) ||
+           (sel.anchor >= from && sel.anchor <= to);
+  };
 
   // Tracks the highest `from` we've added so we can assert the
   // ordering invariant. (RangeSetBuilder throws if you violate it, but
@@ -119,61 +143,57 @@ function buildDecorations(view) {
   let lastFrom = -1;
   const add = (from, to, deco) => {
     if (from < lastFrom) {
-      // Should never happen with a pre-order cursor walk, but guard
-      // anyway.
+      reportError(host, 'add', new Error(`out-of-order: from=${from} < lastFrom=${lastFrom}`));
       return;
     }
-    lastFrom = from;
-    builder.add(from, to, deco);
+    try {
+      builder.add(from, to, deco);
+      // Only update on success: if the builder throws, the next add
+      // at a higher `from` must still see the previous `lastFrom`,
+      // not the failed range's `from`.
+      lastFrom = from;
+    } catch (err) {
+      reportError(host, `add(${from},${to},${deco && deco.constructor && deco.constructor.name})`, err);
+    }
   };
 
-  // Pre-order DFS over the syntax tree. At each node we run a `visit`
-  // callback that knows how to add decorations for that node type.
-  // Recursing into children first would mean decorations from outer
-  // nodes are added before inner ones; we want the opposite, so we
-  // `visit` first, then descend.
-  //
-  // Two passes per node:
-  //   1. `preVisit` runs line-style decorations for this node (they
-  //      have the lowest startSide and are added before everything
-  //      else for this range). Doing this first also avoids the case
-  //      where a child adds a replace that pushes lastFrom past the
-  //      parent's `from`.
-  //   2. `visit` adds inline hides / marks in document order, then
-  //      recurses into children.
-  const preVisit = (node) => {
-    const name = node.name;
-    const from = node.from;
-    const to = node.to;
-    if (name in HEADING_CLASSES) {
-      add(from, to, Decoration.line({ attributes: { class: HEADING_CLASSES[name] } }));
-    } else if (name === 'FencedCode' || name === 'CodeBlock') {
-      add(from, to, Decoration.line({ attributes: { class: 'cm-code-block' } }));
-    } else if (name === 'Blockquote') {
-      add(from, to, Decoration.line({ attributes: { class: 'cm-blockquote' } }));
-    }
+  // Hide-mark helper. Skips the replace if the mark is on a line the
+  // user is currently editing (cursor/selection). `keepIfActiveRange`
+  // takes a [from, to] block range — used by Setext heading and
+  // fenced code where the cursor inside *any* line of the block
+  // means the whole block stays raw.
+  const addHide = (from, to, keepIfActiveRange) => {
+    if (isOnActiveLine(from)) return;
+    if (keepIfActiveRange && isInActiveRange(keepIfActiveRange[0], keepIfActiveRange[1])) return;
+    add(from, to, Decoration.replace({}));
   };
 
   const visit = (node) => {
     const name = node.name;
-
-    // Line decorations first (smallest startSide, satisfies the
-    // RangeSetBuilder sort key). They share `from` with the node.
-    preVisit(node);
+    try {
 
     // --- ATX / Setext headings --------------------------------------
     if (name in HEADING_CLASSES) {
-      // For ATX headings (`# foo`), the HeaderMark is the first child.
-      // For Setext headings (`foo\n====`), the HeaderMark is the last
-      // child (the `====` / `----` underline). Scan all children to
-      // find whichever holds the mark and hide it.
+      const isSetext = name.startsWith('Setext');
+      const keepRange = isSetext ? [node.from, node.to] : undefined;
+      // Find the HeaderMark so we can style only the content AFTER it.
+      // If the mark covered [node.from, node.to), it would overlap the
+      // HeaderMark range that `addHide` tries to replace — and the
+      // replace would be silently dropped by the RangeSetBuilder.
+      let headerMarkEnd = node.from;
       let child = node.firstChild;
       while (child) {
         if (child.name === 'HeaderMark') {
-          add(child.from, child.to, Decoration.replace({}));
+          headerMarkEnd = child.to;
+          addHide(child.from, child.to, keepRange);
           break;
         }
         child = child.nextSibling;
+      }
+      // Only apply heading styling on inactive lines and only on the
+      // content after the `#` mark.
+      if (!isOnActiveLine(node.from) && headerMarkEnd < node.to) {
+        add(headerMarkEnd, node.to, Decoration.mark({ class: HEADING_CLASSES[name] }));
       }
     }
     // --- Strong emphasis (`**x**` / `__x__`) ------------------------
@@ -184,14 +204,14 @@ function buildDecorations(view) {
       const first = node.firstChild;
       const last = node.lastChild;
       if (first && first.name === 'EmphasisMark') {
-        add(first.from, first.to, Decoration.replace({}));
+        addHide(first.from, first.to);
       }
       const cr = contentRange(node);
       if (cr) {
         add(cr.from, cr.to, Decoration.mark({ class: 'cm-strong' }));
       }
       if (last && last.name === 'EmphasisMark' && last !== first) {
-        add(last.from, last.to, Decoration.replace({}));
+        addHide(last.from, last.to);
       }
     }
     // --- Emphasis (`*x*` / `_x_`) -----------------------------------
@@ -199,14 +219,14 @@ function buildDecorations(view) {
       const first = node.firstChild;
       const last = node.lastChild;
       if (first && first.name === 'EmphasisMark') {
-        add(first.from, first.to, Decoration.replace({}));
+        addHide(first.from, first.to);
       }
       const cr = contentRange(node);
       if (cr) {
         add(cr.from, cr.to, Decoration.mark({ class: 'cm-em' }));
       }
       if (last && last.name === 'EmphasisMark' && last !== first) {
-        add(last.from, last.to, Decoration.replace({}));
+        addHide(last.from, last.to);
       }
     }
     // --- Inline code (`` `x` ``) ------------------------------------
@@ -214,38 +234,78 @@ function buildDecorations(view) {
       const first = node.firstChild;
       const last = node.lastChild;
       if (first && first.name === 'CodeMark') {
-        add(first.from, first.to, Decoration.replace({}));
+        addHide(first.from, first.to);
       }
       const cr = contentRange(node);
       if (cr) {
         add(cr.from, cr.to, Decoration.mark({ class: 'cm-inline-code' }));
       }
       if (last && last.name === 'CodeMark' && last !== first) {
-        add(last.from, last.to, Decoration.replace({}));
+        addHide(last.from, last.to);
+      }
+    }
+    // --- Quote mark (`>`) ------------------------------------------
+    // A QuoteMark lives at the start of a quoted line. lezer/markdown
+    // surfaces the leading `>` of every quoted line — including the
+    // inner `>`s that are children of the Blockquote's Paragraph
+    // (rather than direct children of the Blockquote). Hiding only
+    // the outermost QuoteMark leaves the inner ones visible, which
+    // the user sees as an "extra `>`" inside a blockquote. A leaf
+    // handler here catches every QuoteMark the walker visits, no
+    // matter how deeply it's nested in a Paragraph.
+    else if (name === 'QuoteMark') {
+      addHide(node.from, node.to);
+    }
+    // --- Indented code block (4+ leading spaces) -------------------
+    else if (name === 'CodeBlock') {
+      if (node.to > node.from && !isOnActiveLine(node.from)) {
+        add(node.from, node.to, Decoration.mark({ class: 'cm-code-block' }));
       }
     }
     // --- Fenced code block (``` ```) -------------------------------
     else if (name === 'FencedCode') {
-      // FencedCode children in document order: opening CodeMark,
-      // optional CodeInfo, content (CodeText), closing CodeMark.
-      // Add hides in document order so RangeSetBuilder's non-
-      // decreasing `from` invariant holds.
       let child = node.firstChild;
       while (child) {
         if (child.name === 'CodeMark') {
-          add(child.from, child.to, Decoration.replace({}));
+          addHide(child.from, child.to);
         } else if (child.name === 'CodeInfo') {
-          add(child.from, child.to, Decoration.replace({}));
+          addHide(child.from, child.to);
+        } else if (child.to > child.from && !isOnActiveLine(child.from)) {
+          add(child.from, child.to, Decoration.mark({ class: 'cm-code-block' }));
         }
         child = child.nextSibling;
       }
     }
     // --- Block quote (`> ...`) --------------------------------------
     else if (name === 'Blockquote') {
-      // There can be one QuoteMark per line.
       forEachChild(node, (child) => {
         if (child.name === 'QuoteMark') {
-          add(child.from, child.to, Decoration.replace({}));
+          const line = view.state.doc.lineAt(child.from);
+          const hideEnd = skipWhitespace(view.state.doc, child.to, line.to);
+          if (hideEnd >= line.to && !isOnActiveLine(child.from)) {
+            add(child.from, line.to, Decoration.replace({ widget: new EmptyBlockquoteWidget() }));
+          } else {
+            addHide(child.from, hideEnd);
+          }
+        } else if (child.name === 'Paragraph') {
+          let cursor = child.from;
+          let c = child.firstChild;
+          while (c) {
+            if (c.name === 'QuoteMark') {
+              if (cursor < c.from && !isOnActiveLine(cursor)) {
+                add(cursor, c.from, Decoration.mark({ class: 'cm-blockquote' }));
+              }
+              const hideEnd = skipWhitespace(view.state.doc, c.to, child.to);
+              addHide(c.from, hideEnd);
+              cursor = hideEnd;
+            } else {
+              cursor = c.to;
+            }
+            c = c.nextSibling;
+          }
+          if (cursor < child.to && !isOnActiveLine(cursor)) {
+            add(cursor, child.to, Decoration.mark({ class: 'cm-blockquote' }));
+          }
         }
       });
     }
@@ -253,52 +313,65 @@ function buildDecorations(view) {
     else if (name === 'BulletList') {
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem, add);
+        decorateListItem(listItem, addHide);
       });
     }
     // --- Ordered list (`1.`, `2.`, ...) ------------------------------
     else if (name === 'OrderedList') {
-      // Count ListItem children (1-based) so the widget can render the
-      // literal marker text. @lezer/markdown's ListItem is a single
-      // node per line, so a simple increment matches the visual order.
-      let index = 0;
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        index += 1;
-        decorateListItem(listItem, add, index);
+        decorateListItem(listItem, addHide);
       });
     }
 
     // Recurse into children in document order. Pre-order traversal
     // matches the natural byte order and satisfies RangeSetBuilder.
+    //
+    // NOTE: For StrongEmphasis / Emphasis / InlineCode / Heading /
+    // FencedCode, the branch above already called addHide on specific
+    // children (EmphasisMark, CodeMark, HeaderMark, etc.). This
+    // recursion visits those same children again. Currently safe
+    // because those node types have no dedicated `else if` handler
+    // here — they only match the generic child iteration. If you add
+    // a handler for EmphasisMark, CodeMark, or HeaderMark, the mark
+    // will be processed twice (once by the parent, once by this
+    // recursion). Either skip those types in the new handler, or
+    // filter them out of the forEachChild call above.
     forEachChild(node, visit);
+
+    } catch (err) {
+      // Drop the offending node's decorations and continue. A bug
+      // here used to leave the editor's view layer in a half-rendered
+      // state, freezing the cursor; per-node recovery keeps typing
+      // working even when a particular tree shape trips us up.
+      reportError(host, `visit(${name})`, err);
+    }
   };
 
-  visit(tree);
+  // `tree` is a @lezer/markdown `Tree`; the walker recurses via the
+  // SyntaxNode API (`firstChild` / `nextSibling` / `name`), so we start
+  // from the root SyntaxNode. Passing the Tree itself would silently
+  // produce zero decorations because Tree has none of those properties.
+  visit(tree.topNode);
 
-  return builder.finish();
+  try {
+    return builder.finish();
+  } catch (err) {
+    reportError(host, 'builder.finish', err);
+    return Decoration.none;
+  }
 }
 
-// Decorate one list item: hide its `ListMark` and replace it with a
-// widget. `index` is the 1-based position of this item in its parent
-// list — only used by `OrderedBulletWidget` to render `${index}. `;
-// bullet lists pass nothing and get the static `•` widget. The
-// widget is placed at `side: -1` so it renders before the content,
-// mirroring the position of the original marker.
-function decorateListItem(listItem, add, index) {
+// Decorate one list item: hide its `ListMark`.
+// Takes `addHide` (not raw `add`) so the cursor-on-line rule applies:
+// users editing a list line keep seeing the literal `-` / `1.` while
+// they type instead of a hidden marker with an atomic range that
+// would pull the cursor to its start.
+function decorateListItem(listItem, addHide) {
   let child = listItem.firstChild;
   while (child) {
     if (child.name === 'ListMark') {
-      const markFrom = child.from;
-      const markTo = child.to;
-      const widget = index != null
-        ? new OrderedBulletWidget(index)
-        : new BulletWidget();
-      // Replace the mark with the widget. CodeMirror renders the
-      // widget at the start of the range, then continues with the
-      // remaining text after the mark — so the content (text after
-      // the marker) stays in place.
-      add(markFrom, markTo, Decoration.replace({ widget, side: -1 }));
+      addHide(child.from, child.to);
       break;
     }
     child = child.nextSibling;
@@ -310,15 +383,37 @@ function decorateListItem(listItem, add, index) {
 // ViewPlugin that recomputes decorations on doc / viewport changes.
 // `decorations: v => v.decorations` is the standard CodeMirror 6
 // pattern for exposing a `RangeSet` from a plugin instance.
-export function markdownDecorations() {
+//
+// `update()` is wrapped in try/catch because an exception thrown while
+// re-decorating (e.g. a RangeSetBuilder ordering violation on an
+// unexpected tree shape) would otherwise leave the editor in a
+// half-rendered state: documents stay editable, the cursor stops
+// being redrawn, and the next keystroke is inserted at the stale
+// position. Falling back to the previous decoration set is a safe
+// degradation — the worst case is some undecorated markdown, not a
+// frozen editor.
+export function markdownDecorations(host = createHostBridge()) {
   return ViewPlugin.fromClass(
     class {
       constructor(view) {
-        this.decorations = buildDecorations(view);
+        this.decorations = buildDecorations(view, host);
       }
       update(update) {
-        if (update.docChanged || update.viewportChanged) {
-          this.decorations = buildDecorations(update.view);
+        // Rebuild on selection change too: the cursor-on-line rule
+        // means a mark that was hidden last frame should become raw
+        // the moment the cursor enters its line (and vice versa).
+        // Without `selectionSet`, the editor would still show the
+        // hidden mark until the next doc edit, which feels janky.
+        if (update.docChanged || update.viewportChanged || update.selectionSet) {
+          try {
+            this.decorations = buildDecorations(update.view, host);
+          } catch (err) {
+            // If we got here, the per-node try/catch didn't catch it
+            // (probably a failure in builder.finish() or
+            // syntaxTree()). Keep the previous decoration set; the
+            // per-node walker will catch most future failures.
+            reportError(host, 'update.buildDecorations', err);
+          }
         }
       }
     },
