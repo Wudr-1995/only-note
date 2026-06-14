@@ -1,42 +1,24 @@
-import { EditorView, basicSetup } from 'codemirror';
-import { EditorState } from '@codemirror/state';
-import { markdown } from '@codemirror/lang-markdown';
-import { keymap } from '@codemirror/view';
-import { defaultKeymap } from '@codemirror/commands';
-import { markdownDecorations } from './decorations.js';
+import { createEditor } from './boot.js';
+import { createWebKitHostBridge } from './hostBridge.js';
+import { EDITOR_MODES } from './modes.js';
 
-// Expose for Phase 2 to wire into Swift via window.editor
-window.__editorBoot = function(target, initialDoc) {
-  const view = new EditorView({
-    parent: target,
-    state: EditorState.create({
-      doc: initialDoc || '',
-      extensions: [
-        basicSetup,
-        markdown(),
-        markdownDecorations(),
-        keymap.of(defaultKeymap),
-        EditorView.lineWrapping,
-        // Notify Swift on every content change. Phase 2 will set
-        // up the message handler.
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && window.webkit?.messageHandlers?.editor) {
-            window.webkit.messageHandlers.editor.postMessage({
-              type: 'change',
-              text: update.state.doc.toString(),
-            });
-          }
-        }),
-      ],
-    }),
+window.__editorBoot = function(target, initialDoc, options = {}) {
+  const decoDisabled = !!window.__editorDisableDecorations;
+  const controller = createEditor(target, initialDoc, {
+    host: options.host ?? createWebKitHostBridge(window),
+    platform: options.platform ?? 'webkit',
+    mode: options.mode ?? EDITOR_MODES.live,
+    disableDecorations: options.disableDecorations ?? decoDisabled,
   });
-  window.__editorView = view;
-  return view;
+  window.__editorController = controller;
+  window.__editorView = controller.view;
+  return controller.view;
 };
 
 window.__editorSetText = function(text) {
-  if (!window.__editorView) return;
-  window.__editorView.dispatch({
-    changes: { from: 0, to: window.__editorView.state.doc.length, insert: text },
-  });
+  window.__editorController?.setText(text);
+};
+
+window.__editorSetSourceMode = function(source) {
+  window.__editorController?.setMode(source ? EDITOR_MODES.source : EDITOR_MODES.live);
 };

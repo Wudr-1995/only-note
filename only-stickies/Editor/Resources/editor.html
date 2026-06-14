@@ -13,6 +13,11 @@
     // Boot with an empty doc. Swift pushes the actual sticky content
     // in via __editorSetText once it receives the 'ready' signal below.
     const target = document.getElementById('editor');
+    // ?nodebug=1 in the URL disables the markdownDecorations plugin.
+    // Used to A/B test whether the plugin is the cause of the cursor
+    // freezing — loadFileURL with this query string from Swift.
+    const params = new URLSearchParams(location.search);
+    window.__editorDisableDecorations = params.get('nodebug') === '1';
     window.__editorBoot(target, '');
     // Signal ready to Swift so it can call setContent.
     if (window.webkit?.messageHandlers?.editor) {
@@ -21,3 +26,4 @@
   </script>
 </body>
 </html>
+
