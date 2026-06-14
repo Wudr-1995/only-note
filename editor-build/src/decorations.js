@@ -313,14 +313,14 @@ function buildDecorations(view, host) {
     else if (name === 'BulletList') {
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem, addHide);
+        decorateListItem(listItem);
       });
     }
     // --- Ordered list (`1.`, `2.`, ...) ------------------------------
     else if (name === 'OrderedList') {
       forEachChild(node, (listItem) => {
         if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem, addHide);
+        decorateListItem(listItem);
       });
     }
 
@@ -362,20 +362,13 @@ function buildDecorations(view, host) {
   }
 }
 
-// Decorate one list item: hide its `ListMark`.
-// Takes `addHide` (not raw `add`) so the cursor-on-line rule applies:
-// users editing a list line keep seeing the literal `-` / `1.` while
-// they type instead of a hidden marker with an atomic range that
-// would pull the cursor to its start.
-function decorateListItem(listItem, addHide) {
-  let child = listItem.firstChild;
-  while (child) {
-    if (child.name === 'ListMark') {
-      addHide(child.from, child.to);
-      break;
-    }
-    child = child.nextSibling;
-  }
+// Keep `ListMark` visible. Unlike emphasis/code/heading delimiters,
+// list bullets and numbers are structural editing anchors: after
+// pressing Enter, the generated `- ` / `2. ` is the main visible cue
+// that the user is still inside a list. Hiding it on inactive lines
+// also makes transient selection races look like the marker vanished.
+function decorateListItem(_listItem) {
+  // Intentionally no decorations.
 }
 
 // --- The plugin ------------------------------------------------------------

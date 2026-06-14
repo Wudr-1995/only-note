@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { createEditor } from '../src/boot.js';
 import { createHostBridge } from '../src/hostBridge.js';
+import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 
 function installDom() {
   const dom = new JSDOM('<!doctype html><div id="editor"></div>');
@@ -51,4 +52,33 @@ test('inactive empty blockquote line keeps a blockquote rendering anchor', async
   const lines = await renderEditor('> a\n>\nnext');
 
   assert.equal(lines[1].querySelector('.cm-blockquote') !== null, true);
+});
+
+test('inactive bullet list markers stay visible as editing anchors', async () => {
+  const lines = await renderEditor('- a\n- b');
+
+  assert.equal(lines[0].textContent, '- a');
+  assert.equal(lines[1].textContent, '- b');
+});
+
+test('inactive ordered list markers stay visible as editing anchors', async () => {
+  const lines = await renderEditor('1. a\n2. b');
+
+  assert.equal(lines[0].textContent, '1. a');
+  assert.equal(lines[1].textContent, '2. b');
+});
+
+test('continued list marker remains visible after markdown enter command', async () => {
+  installDom();
+  const controller = createEditor(document.getElementById('editor'), '- a', {
+    host: createHostBridge(),
+    platform: 'browser',
+  });
+  controller.view.dispatch({ selection: { anchor: controller.view.state.doc.length } });
+
+  assert.equal(insertNewlineContinueMarkup(controller.view), true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const lines = [...document.querySelectorAll('.cm-line')];
+  assert.equal(lines[1].textContent, '- ');
 });
