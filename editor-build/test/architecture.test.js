@@ -21,3 +21,9 @@ test('only hostBridge.js talks directly to window.webkit', () => {
 
   assert.deepEqual(offenders, []);
 });
+
+test('boot.js does not install the WebKit beforeinput interception patch', () => {
+  const source = readFileSync(join(srcRoot.pathname, 'boot.js'), 'utf8');
+
+  assert.equal(source.includes('installWebKitBeforeInputPatch'), false);
+});

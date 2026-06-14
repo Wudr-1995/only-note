@@ -6,10 +6,7 @@ import { defaultKeymap } from '@codemirror/commands';
 import { markdownDecorations } from './decorations.js';
 import { createHostBridge } from './hostBridge.js';
 import { normalizeEditorMode, shouldUseLivePreview } from './modes.js';
-import {
-  createWebKitSelectionGuard,
-  installWebKitBeforeInputPatch,
-} from './platformPatches/webkitSelectionPatch.js';
+import { createWebKitSelectionGuard } from './platformPatches/webkitSelectionPatch.js';
 
 function livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host) {
   if (disableDecorations || !shouldUseLivePreview(mode)) return [];
@@ -78,10 +75,6 @@ export function createEditor(target, initialDoc = '', options = {}) {
       }),
     }),
   });
-
-  if (platform === 'webkit') {
-    installWebKitBeforeInputPatch(view);
-  }
 
   const controller = {
     view,
