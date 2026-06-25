@@ -7,6 +7,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var hotkey: HotkeyManager?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Build window manager
+        let resolved = SettingsStore.shared.resolveStorageBookmark()
+        let storageURL = resolved ?? SettingsStore.shared.notesRootURL
+        if resolved != nil {
+            _ = storageURL.startAccessingSecurityScopedResource()
+        }
+        let store: NoteStore
+        do {
+            store = try NoteStore(rootURL: storageURL)
+        } catch {
+            NSLog("Failed to init NoteStore: \(error)")
+            return
+        }
+        let wm = WindowManager(store: store)
+        self.windowManager = wm
+
         // Build menu
         let mainMenu = NSMenu()
 
@@ -32,26 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  action: #selector(WindowManager.createNewStickyFromMenu),
                                  keyEquivalent: "n")
         fileMenu.addItem(newItem)
-        newItem.target = windowManager
+        newItem.target = wm
         fileMenuItem.submenu = fileMenu
 
         NSApp.mainMenu = mainMenu
 
-        // Build window manager
-        let resolved = SettingsStore.shared.resolveStorageBookmark()
-        let storageURL = resolved ?? SettingsStore.shared.notesRootURL
-        let store: NoteStore
-        do {
-            store = try NoteStore(rootURL: storageURL)
-        } catch {
-            NSLog("Failed to init NoteStore: \(error)")
-            return
-        }
-        if resolved != nil {
-            _ = storageURL.startAccessingSecurityScopedResource()
-        }
-        let wm = WindowManager(store: store)
-        self.windowManager = wm
         wm.restoreAllNotes()
 
         hotkey = HotkeyManager(

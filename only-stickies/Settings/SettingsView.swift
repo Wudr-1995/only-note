@@ -26,7 +26,7 @@ struct SettingsView: View {
                     Spacer()
                     Button("Change…") { pickStorageFolder() }
                 }
-                Text("Stickies are saved as plain .md files in this folder.")
+                Text("Stickies are saved in db.json and notes/*.md under this folder.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -67,7 +67,7 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             SettingsStore.shared.saveStorageBookmark(url)
-            notesPath = url.path
+            notesPath = SettingsStore.shared.normalizedStorageURL(for: url).path
         }
     }
 }

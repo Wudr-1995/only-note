@@ -29,6 +29,7 @@ final class NoteStore {
         self.rootURL = rootURL
         self.notesURL = rootURL.appendingPathComponent("notes")
         self.dbURL = rootURL.appendingPathComponent("db.json")
+        try ensureNotesDirectory()
     }
 
     func loadDatabase() throws -> Database {

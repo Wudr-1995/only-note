@@ -41,6 +41,17 @@ final class NoteStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: storage.dbURL.path))
     }
 
+    func testInitCreatesStorageDirectories() throws {
+        let freshRoot = storage.url.appendingPathComponent("fresh-root")
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: freshRoot.path))
+
+        let freshStore = try NoteStore(rootURL: freshRoot)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: freshStore.rootURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: freshStore.notesURL.path))
+    }
+
     func testNoteURLForUUID() throws {
         let id = UUID()
         let url = try store.noteURL(for: id)

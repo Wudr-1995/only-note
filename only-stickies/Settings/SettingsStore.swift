@@ -43,9 +43,24 @@ final class SettingsStore {
         return docs.appendingPathComponent("only-stickies")
     }
 
+    func normalizedStorageURL(for url: URL) -> URL {
+        let selected = url.standardizedFileURL
+        let documents = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask).first!.standardizedFileURL
+
+        if selected.path == documents.path {
+            return notesRootURL.standardizedFileURL
+        }
+
+        return selected
+    }
+
     func saveStorageBookmark(_ url: URL) {
         do {
-            let bookmark = try url.bookmarkData(
+            let storageURL = normalizedStorageURL(for: url)
+            try FileManager.default.createDirectory(
+                at: storageURL, withIntermediateDirectories: true)
+            let bookmark = try storageURL.bookmarkData(
                 options: [.withSecurityScope],
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
@@ -70,8 +85,9 @@ final class SettingsStore {
             if stale {
                 saveStorageBookmark(url)
             }
-            return url
+            return normalizedStorageURL(for: url)
         } catch {
+            defaults.removeObject(forKey: kStoragePathBookmark)
             return nil
         }
     }

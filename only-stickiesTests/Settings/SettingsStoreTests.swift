@@ -46,4 +46,27 @@ final class SettingsStoreTests: XCTestCase {
         store.hasOnboarded = true
         XCTAssertTrue(store.hasOnboarded)
     }
+
+    func testDocumentsFolderSelectionUsesOnlyStickiesSubfolder() {
+        let documentsURL = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask).first!
+
+        let normalized = store.normalizedStorageURL(for: documentsURL)
+
+        XCTAssertEqual(normalized, documentsURL.appendingPathComponent("only-stickies"))
+    }
+
+    func testDedicatedFolderSelectionIsUnchanged() {
+        let dedicatedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("only-stickies-custom-\(UUID().uuidString)")
+
+        XCTAssertEqual(store.normalizedStorageURL(for: dedicatedURL), dedicatedURL)
+    }
+
+    func testInvalidStorageBookmarkIsCleared() {
+        defaults.set(Data([0, 1, 2, 3]), forKey: "storagePathBookmark")
+
+        XCTAssertNil(store.resolveStorageBookmark())
+        XCTAssertNil(defaults.data(forKey: "storagePathBookmark"))
+    }
 }
