@@ -39,6 +39,21 @@ async function renderEditor(doc, selection = doc.length) {
   return [...document.querySelectorAll('.cm-line')];
 }
 
+async function renderEditorWithMessages(doc, selection = doc.length) {
+  installDom();
+  const messages = [];
+  const controller = createEditor(document.getElementById('editor'), doc, {
+    host: createHostBridge({ postMessage: (message) => messages.push(message) }),
+    platform: 'browser',
+  });
+  controller.view.dispatch({ selection: { anchor: selection } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  return {
+    lines: [...document.querySelectorAll('.cm-line')],
+    messages,
+  };
+}
+
 test('fenced code hides opening fence and language when cursor is on closing fence line', async () => {
   const fence = '```';
   const lines = await renderEditor(`${fence}python\n import\n${fence}`);
@@ -60,6 +75,24 @@ test('inactive empty blockquote line keeps a blockquote rendering anchor', async
   const lines = await renderEditor('> a\n>\nnext');
 
   assert.equal(lines[1].querySelector('.cm-blockquote') !== null, true);
+});
+
+test('multi-line blockquote does not break later live preview decorations', async () => {
+  const fence = '```';
+  const { lines, messages } = await renderEditorWithMessages(`# Heading
+
+> quote
+>
+> next quote
+
+${fence}python
+import pathlib
+${fence}`);
+
+  assert.equal(messages.some((message) => message.type === 'error'), false);
+  assert.equal(lines[0].querySelector('.cm-heading-1') !== null, true);
+  assert.equal(lines[2].querySelector('.cm-blockquote')?.textContent, 'quote');
+  assert.equal(lines[7].querySelector('.cm-code-keyword')?.textContent, 'import');
 });
 
 test('inactive bullet list markers stay visible as editing anchors', async () => {

@@ -23,8 +23,10 @@ test('Electron spike files live under editor-build and reuse Editor Web Core', a
   }
 
   const renderer = await readProjectFile('electron/renderer.js');
-  assert.match(renderer, /from '\.\.\/src\/boot\.js'/);
-  assert.match(renderer, /from '\.\.\/src\/hostBridge\.js'/);
+  const html = await readProjectFile('electron/index.html');
+
+  assert.match(html, /codemirror\.bundle\.js/);
+  assert.match(renderer, /__editorBoot/);
   assert.match(renderer, /platform:\s*'browser'/);
 });
 
@@ -49,6 +51,19 @@ test('Electron main process supports command-line smoke verification', async () 
   const main = await readProjectFile('electron/main.js');
 
   assert.match(main, /ONLY_STICKIES_ELECTRON_SMOKE/);
-  assert.match(main, /did-finish-load/);
-  assert.match(main, /app\.quit\(\)/);
+  assert.match(main, /editor:smoke-result/);
+  assert.match(main, /app\.exit\(1\)/);
+});
+
+test('Electron renderer reports live preview DOM smoke checks', async () => {
+  const preload = await readProjectFile('electron/preload.js');
+  const renderer = await readProjectFile('electron/renderer.js');
+
+  assert.match(preload, /smokeResult/);
+  assert.match(renderer, /runSmokeChecks/);
+  assert.match(renderer, /cm-heading-1/);
+  assert.match(renderer, /cm-blockquote/);
+  assert.match(renderer, /cm-inline-code/);
+  assert.match(renderer, /cm-code-block/);
+  assert.match(renderer, /cm-code-keyword/);
 });

@@ -130,6 +130,29 @@
 
 **测试**：`editor-build/test/architecture.test.js` 明确禁止 `boot.js` 重新安装 WebKit `beforeinput` 拦截补丁。
 
+### 10. Electron spike 对照测试与 Blockquote decoration 排序
+
+**目标**：验证 Electron/Chromium 是否能复用同一份 Editor Web Core，并把它作为 WKWebView 问题的对照环境。
+
+**发现**：
+- 早期 Electron spike 只等窗口 `did-finish-load`，没有验证 DOM 渲染。
+- Electron renderer 直接 `import ../src/boot.js` 时，Chromium 无法解析 `codemirror` 这类 bare module specifier。
+- Electron preload 以 CommonJS 方式执行，不能使用 ESM `import`。
+- 自动 DOM smoke 暴露了 Web Core 层问题：多行 blockquote 的父节点已经手动处理内部 `QuoteMark` / `Paragraph` 后，通用递归又进入子节点，导致 `RangeSetBuilder` 收到 out-of-order decoration。
+
+**修复/改造**：
+- Electron spike 改为加载 WKWebView 同用的 `codemirror.bundle.js`，再由 `renderer.js` 调 `window.__editorBoot(..., { platform: 'browser' })`。
+- preload 改为 CommonJS `require('electron')`。
+- smoke 模式现在等待 renderer 回传 `editor:smoke-result`，失败时 `app.exit(1)`。
+- `renderer.js` 的 smoke 检查覆盖 heading、blockquote、inline code、fenced code 背景、Python keyword 高亮、source/live 切换。
+- `decorations.js` 的 `Blockquote` 分支设置 `skipChildren`，避免同一块内部的 `QuoteMark` 被重复处理。
+
+**结果（2026-07-29）**：
+- `ONLY_STICKIES_ELECTRON_SMOKE=1 npm run electron:dev` 通过，输出 `[electron-smoke] PASS`。
+- 这个问题同时会影响 Electron 和 WKWebView，因此归类为 Editor Web Core bug，而不是 host bug。
+
+**本机注意事项**：如果 Electron 启动即 `SIGKILL`，可能是 npm 解压出的 `node_modules/electron/dist/Electron.app` 签名损坏。执行 `npm rebuild electron` 后，用 `codesign --force --deep --sign - node_modules/electron/dist/Electron.app` 重签名即可恢复本地 smoke。
+
 ---
 
 ## 当前现状
@@ -147,6 +170,7 @@
 - 引用（`> ...`）连续行共享左边框，活动行也不断
 - 内层 `>` 全部隐藏
 - 不同颜色的 dark mode（`@media (prefers-color-scheme: dark)`）
+- Electron smoke 已可自动检查核心 live-preview DOM 渲染，并作为 WKWebView 的 host 对照。
 
 ### 已知缺陷 / 技术债
 
@@ -171,9 +195,9 @@
 
 ### 短期（清理 + 收尾）
 
-1. **按 `docs/editor-regression-checklist.md` 跑 WKWebView / Electron 对照**：覆盖输入、source/live、heading、quote、inline code、fenced code、list、中文输入。
-2. **Electron spike**：继续用 `editor-build/electron/` 复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
-3. **手动确认代码高亮边界**：重点看未知语言、空 info string、长行、中文注释、active line 编辑时的视觉稳定性。
+1. **跑完整手动对照**：WKWebView / Electron 都按 `docs/editor-regression-checklist.md` 覆盖输入、source/live、heading、quote、inline code、fenced code、list、中文输入。
+2. **手动确认代码高亮边界**：重点看未知语言、空 info string、长行、中文注释、active line 编辑时的视觉稳定性。
+3. **完善 Electron smoke**：后续可加入列表、中文输入、快捷键命令的自动检查。
 
 ### 中期
 

@@ -220,6 +220,16 @@ npm run electron:dev
 ```
 
 Use the same manual checklist above inside the Electron spike window.
+For automated coverage of the core live-preview cases:
+
+```sh
+cd editor-build
+ONLY_STICKIES_ELECTRON_SMOKE=1 npm run electron:dev
+```
+
+Expected: exits with `[electron-smoke] PASS` after checking heading,
+blockquote, inline code, fenced code block styling, fenced code highlighting,
+and source/live mode switching.
 
 Record differences in `docs/editor-debug-notes.md` under a dated entry:
 

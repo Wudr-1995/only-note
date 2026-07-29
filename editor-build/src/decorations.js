@@ -263,6 +263,7 @@ function buildDecorations(view, host) {
 
   const visit = (node) => {
     const name = node.name;
+    let skipChildren = false;
     try {
 
     // --- ATX / Setext headings --------------------------------------
@@ -374,6 +375,7 @@ function buildDecorations(view, host) {
     }
     // --- Block quote (`> ...`) --------------------------------------
     else if (name === 'Blockquote') {
+      skipChildren = true;
       forEachChild(node, (child) => {
         if (child.name === 'QuoteMark') {
           const line = view.state.doc.lineAt(child.from);
@@ -433,7 +435,9 @@ function buildDecorations(view, host) {
     // will be processed twice (once by the parent, once by this
     // recursion). Either skip those types in the new handler, or
     // filter them out of the forEachChild call above.
-    forEachChild(node, visit);
+    if (!skipChildren) {
+      forEachChild(node, visit);
+    }
 
     } catch (err) {
       // Drop the offending node's decorations and continue. A bug
