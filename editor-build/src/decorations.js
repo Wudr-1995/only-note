@@ -42,6 +42,87 @@ const HEADING_CLASSES = {
   SetextHeading2: 'cm-heading-2',
 };
 
+const CODE_LANGUAGE_ALIASES = {
+  py: 'python',
+  python: 'python',
+  js: 'javascript',
+  jsx: 'javascript',
+  javascript: 'javascript',
+  ts: 'javascript',
+  tsx: 'javascript',
+  swift: 'swift',
+  json: 'json',
+  html: 'html',
+  css: 'css',
+  sh: 'shell',
+  bash: 'shell',
+  zsh: 'shell',
+  shell: 'shell',
+};
+
+const CODE_KEYWORDS = {
+  python: new Set([
+    'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
+    'def', 'del', 'elif', 'else', 'except', 'False', 'finally', 'for',
+    'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'None',
+    'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'True', 'try',
+    'while', 'with', 'yield',
+  ]),
+  javascript: new Set([
+    'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
+    'debugger', 'default', 'delete', 'do', 'else', 'export', 'extends',
+    'false', 'finally', 'for', 'from', 'function', 'if', 'import', 'in',
+    'instanceof', 'let', 'new', 'null', 'of', 'return', 'static', 'super',
+    'switch', 'this', 'throw', 'true', 'try', 'typeof', 'undefined', 'var',
+    'void', 'while', 'yield',
+  ]),
+  swift: new Set([
+    'actor', 'as', 'associatedtype', 'await', 'break', 'case', 'catch',
+    'class', 'continue', 'defer', 'do', 'else', 'enum', 'extension', 'false',
+    'for', 'func', 'guard', 'if', 'import', 'in', 'init', 'let', 'nil',
+    'private', 'protocol', 'public', 'return', 'self', 'static', 'struct',
+    'switch', 'throw', 'throws', 'true', 'try', 'var', 'where', 'while',
+  ]),
+  shell: new Set([
+    'case', 'do', 'done', 'elif', 'else', 'esac', 'export', 'fi', 'for',
+    'function', 'if', 'in', 'local', 'then', 'while',
+  ]),
+};
+
+function normalizeCodeLanguage(info) {
+  const firstWord = (info || '').trim().split(/\s+/)[0].toLowerCase();
+  return CODE_LANGUAGE_ALIASES[firstWord] || firstWord || null;
+}
+
+function codeTokenRanges(text, language) {
+  const keywords = CODE_KEYWORDS[language] || new Set();
+  const ranges = [];
+  const patterns = [
+    { className: 'cm-code-comment', regex: /\/\/.*|#.*|<!--[\s\S]*?-->/g },
+    { className: 'cm-code-string', regex: /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g },
+    { className: 'cm-code-number', regex: /\b\d+(?:\.\d+)?\b/g },
+    { className: 'cm-code-keyword', regex: /\b[A-Za-z_][A-Za-z0-9_]*\b/g, keywordOnly: true },
+  ];
+
+  const overlaps = (from, to) => ranges.some((range) => from < range.to && to > range.from);
+
+  for (const pattern of patterns) {
+    pattern.regex.lastIndex = 0;
+    let match = pattern.regex.exec(text);
+    while (match) {
+      const token = match[0];
+      const from = match.index;
+      const to = from + token.length;
+      if ((!pattern.keywordOnly || keywords.has(token)) && !overlaps(from, to)) {
+        ranges.push({ from, to, className: pattern.className });
+      }
+      match = pattern.regex.exec(text);
+    }
+  }
+
+  return ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
 // Iterate over a node's direct children, calling `cb(child)` for each.
 // This is the API the cursor exposes — `firstChild` then repeated
 // `nextSibling`. We avoid the deep `iterate({ enter, leave })` walker
@@ -82,6 +163,18 @@ function skipWhitespace(doc, from, to) {
     pos++;
   }
   return pos;
+}
+
+function addCodeHighlights(doc, add, from, to, language) {
+  if (!language) return;
+  const text = doc.sliceString(from, to);
+  for (const token of codeTokenRanges(text, language)) {
+    add(
+      from + token.from,
+      from + token.to,
+      Decoration.mark({ class: token.className }),
+    );
+  }
 }
 
 // --- The walker ------------------------------------------------------------
@@ -264,14 +357,17 @@ function buildDecorations(view, host) {
     }
     // --- Fenced code block (``` ```) -------------------------------
     else if (name === 'FencedCode') {
+      let language = null;
       let child = node.firstChild;
       while (child) {
         if (child.name === 'CodeMark') {
           addHide(child.from, child.to);
         } else if (child.name === 'CodeInfo') {
+          language = normalizeCodeLanguage(view.state.doc.sliceString(child.from, child.to));
           addHide(child.from, child.to);
         } else if (child.to > child.from && !isOnActiveLine(child.from)) {
           add(child.from, child.to, Decoration.mark({ class: 'cm-code-block' }));
+          addCodeHighlights(view.state.doc, add, child.from, child.to, language);
         }
         child = child.nextSibling;
       }

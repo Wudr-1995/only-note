@@ -48,6 +48,14 @@ test('fenced code hides opening fence and language when cursor is on closing fen
   assert.equal(lines[2].textContent, fence);
 });
 
+test('inactive fenced python code highlights keyword tokens', async () => {
+  const fence = '```';
+  const lines = await renderEditor(`${fence}python\nimport pathlib\n${fence}`);
+
+  assert.equal(lines[1].textContent, 'import pathlib');
+  assert.equal(lines[1].querySelector('.cm-code-keyword')?.textContent, 'import');
+});
+
 test('inactive empty blockquote line keeps a blockquote rendering anchor', async () => {
   const lines = await renderEditor('> a\n>\nnext');
 
