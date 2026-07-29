@@ -1,5 +1,17 @@
 import AppKit
 
+final class StickyPanel: NSPanel {
+    weak var stickyController: StickyWindowController?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if StickyWindowController.isSourceModeShortcut(event) {
+            stickyController?.toggleSourceMode()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class StickyWindowController: NSWindowController, NSWindowDelegate {
     let noteID: UUID
     let store: NoteStore
@@ -7,7 +19,6 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     var onFrameChange: ((Frame) -> Void)?
 
     private var isSourceMode = false
-    private var keyMonitor: Any?
     // When true, take first responder as soon as the WKWebView reports ready.
     // Set only for stickies the user just created — restored/reopened stickies
     // leave focus alone so we don't steal it from whichever window is active.
@@ -27,7 +38,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             .titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel
         ]
         let rect = NSRect(origin: note.frame.origin, size: note.frame.size)
-        let window = NSPanel(
+        let window = StickyPanel(
             contentRect: rect,
             styleMask: style,
             backing: .buffered,
@@ -43,22 +54,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
         super.init(window: window)
         window.delegate = self
+        window.stickyController = self
 
         window.setFrameAutosaveName("")   // we persist manually
-
-        // Local Cmd+E monitor (only fires when this window is key).
-        // Store the token so we can remove it in deinit — otherwise monitors
-        // leak and can hold dangling references after the controller is gone.
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self = self,
-                  self.window?.isKeyWindow == true,
-                  event.modifierFlags.contains(.command),
-                  event.charactersIgnoringModifiers == "e" else {
-                return event
-            }
-            self.toggleSourceMode()
-            return nil
-        }
 
         let editor = MarkdownEditor()
         editor.autoresizingMask = [.width, .height]
@@ -98,6 +96,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Source mode toggle
 
+    static func isSourceModeShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return flags == .command && event.charactersIgnoringModifiers?.lowercased() == "e"
+    }
+
     @objc func toggleSourceMode() {
         isSourceMode.toggle()
         editor?.setSourceMode(isSourceMode)
@@ -112,12 +116,6 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
         return false
-    }
-
-    deinit {
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
     }
 
     // MARK: - Context menu helpers
