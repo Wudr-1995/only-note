@@ -100,6 +100,14 @@ App-level shortcuts:
 | `Cmd+Shift+N` | Global/app | Create a new sticky. |
 | `Cmd+Q` | App menu | Quit only-stickies. |
 
+File menu:
+
+- `Show Sticky` is a submenu of saved stickies.
+- Items are sorted by `modifiedAt`, newest first.
+- Item titles use `TitleExtractor`: the first non-blank note line, with leading
+  Markdown heading markers removed.
+- Selecting an item shows only that sticky; it does not show every hidden sticky.
+
 Markdown shortcuts:
 
 | Shortcut | Expected behavior |

@@ -1,6 +1,6 @@
 import AppKit
 
-final class WindowManager {
+final class WindowManager: NSObject, NSMenuDelegate {
     static private(set) weak var shared: WindowManager?
 
     let store: NoteStore
@@ -11,6 +11,7 @@ final class WindowManager {
 
     init(store: NoteStore) {
         self.store = store
+        super.init()
         WindowManager.shared = self
         let watcher = try? FileWatcher(url: store.notesURL) { [weak self] _ in
             self?.handleExternalChange()
@@ -82,6 +83,61 @@ final class WindowManager {
     func openNote(at url: URL) -> Bool {
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
         guard let noteID = id else { return false }
+        return showSticky(id: noteID)
+    }
+
+    // MARK: - Show from menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        populateShowStickyMenu(menu)
+    }
+
+    func populateShowStickyMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        do {
+            let db = try store.loadDatabase()
+            let notes = db.notes.values.sorted {
+                if $0.modifiedAt == $1.modifiedAt {
+                    return $0.createdAt > $1.createdAt
+                }
+                return $0.modifiedAt > $1.modifiedAt
+            }
+
+            guard !notes.isEmpty else {
+                let item = NSMenuItem(title: "No Stickies", action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                menu.addItem(item)
+                return
+            }
+
+            for note in notes {
+                let body = (try? store.readNote(id: note.id)) ?? ""
+                let item = NSMenuItem(
+                    title: TitleExtractor.extract(from: body),
+                    action: #selector(openStickyFromMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = note.id.uuidString
+                menu.addItem(item)
+            }
+        } catch {
+            let item = NSMenuItem(title: "Unable to Load Stickies", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+    }
+
+    @objc func openStickyFromMenu(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String,
+              let id = UUID(uuidString: value) else {
+            return
+        }
+        _ = showSticky(id: id)
+    }
+
+    @discardableResult
+    private func showSticky(id noteID: UUID) -> Bool {
         if let existing = controllers[noteID] {
             existing.window?.makeKeyAndOrderFront(nil)
             return true

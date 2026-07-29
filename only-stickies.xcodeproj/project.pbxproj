@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		037EDDB585F5B2F830C22DC4 /* FileWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724B058A75E1661793AFFBDE /* FileWatcherTests.swift */; };
+		041B9DD01B4C5131527B8C20 /* WindowManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */; };
 		04C817468AC978CE75F3987D /* NoteColorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE961073C4039933FADFEDC /* NoteColorBridge.swift */; };
 		0737DF04BE77E4E0073705E5 /* NoteStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */; };
 		0C59504C1D3A0D483461DE36 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7A9C29102843AC048C952F /* WindowManager.swift */; };
@@ -76,6 +77,7 @@
 		6BE9BE63DC7CA71348824D10 /* StickyContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyContextMenu.swift; sourceTree = "<group>"; };
 		6C9DBCD0D2347DBB7B18CB07 /* FileWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcher.swift; sourceTree = "<group>"; };
 		6D66A3F59884DC7BE0CF3877 /* codemirror.bundle.js.map */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = codemirror.bundle.js.map; sourceTree = "<group>"; };
+		6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagerTests.swift; sourceTree = "<group>"; };
 		6F7A9C29102843AC048C952F /* WindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManager.swift; sourceTree = "<group>"; };
 		724B058A75E1661793AFFBDE /* FileWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcherTests.swift; sourceTree = "<group>"; };
 		75442D8D674381B9298700F8 /* Note.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Note.swift; sourceTree = "<group>"; };
@@ -220,6 +222,7 @@
 			isa = PBXGroup;
 			children = (
 				8BF84DF4B2C30BD11708B623 /* StickyWindowControllerTests.swift */,
+				6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */,
 			);
 			path = Windows;
 			sourceTree = "<group>";
@@ -404,6 +407,7 @@
 				927918070FAADDA4D4F235A3 /* StickyWindowControllerTests.swift in Sources */,
 				930187022A7654B35FF81B8A /* TestStorage.swift in Sources */,
 				FC4A2EA224DA150B9A98D5D4 /* TitleExtractorTests.swift in Sources */,
+				041B9DD01B4C5131527B8C20 /* WindowManagerTests.swift in Sources */,
 				7DF6A11470F0A45D5ADD589D /* only_stickiesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
