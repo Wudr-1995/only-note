@@ -45,3 +45,17 @@ test('buildEditorExtensions includes WebKit guard only for WebKit platform', () 
   assert.equal(webkitExtensions.includes(guard), true);
   assert.equal(browserExtensions.includes(guard), false);
 });
+
+test('buildEditorExtensions includes markdown keymap before default keymap', () => {
+  const markdownKeymapExtension = { name: 'markdown-keymap' };
+
+  const extensions = buildEditorExtensions({
+    markdownKeymapExtension,
+  });
+
+  assert.equal(extensions.includes(markdownKeymapExtension), true);
+  assert.equal(
+    extensions.indexOf(markdownKeymapExtension) < extensions.length - 1,
+    true,
+  );
+});

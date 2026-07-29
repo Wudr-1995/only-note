@@ -177,6 +177,38 @@ Expected:
 - Empty list item Enter exits the list cleanly.
 - Cursor does not disappear or jump to the start.
 
+### Markdown Shortcuts
+
+Use both selected text and an empty cursor where applicable.
+
+Input:
+
+```markdown
+alpha
+beta
+```
+
+Steps:
+
+- Select `alpha`, press `Cmd+B`; also verify `Cmd+Shift+B` if your keyboard layout requires it.
+- Select `alpha`, press `Cmd+I`; also verify `Cmd+Shift+I` if your keyboard layout requires it.
+- Select `alpha`, press ``Cmd+` ``.
+- Select `alpha`, press `Cmd+K`; also verify `Cmd+Shift+K` if your keyboard layout requires it.
+- Put the cursor on a normal line and press `Cmd+Option+1`, `Cmd+Option+2`, and `Cmd+Option+3`.
+- Select two lines and press `Cmd+Shift+.`, `Cmd+Shift+8`, and `Cmd+Shift+7`.
+- Select one or more lines and press `Cmd+Shift+C`.
+- Toggle each shortcut a second time where the command is intended to remove syntax.
+- Press `Cmd+E` after using shortcuts, then press `Cmd+E` again.
+
+Expected:
+
+- Inline shortcuts produce `**text**`, `*text*`, `` `text` ``, and `[text](url)`.
+- Empty inline shortcut selections insert a useful placeholder and keep it selected.
+- Heading, quote, list, and fenced-code commands operate on the current line or selected lines.
+- Repeating toggle shortcuts removes the generated Markdown for simple cases.
+- Source mode shows plain Markdown, live mode renders it, and editing remains responsive.
+- Quit and reopen the app; generated Markdown persists in the note.
+
 ## Electron Spike Comparison
 
 Run:

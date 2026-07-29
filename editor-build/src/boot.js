@@ -7,6 +7,7 @@ import { markdownDecorations } from './decorations.js';
 import { createHostBridge } from './hostBridge.js';
 import { normalizeEditorMode, shouldUseLivePreview } from './modes.js';
 import { createWebKitSelectionGuard } from './platformPatches/webkitSelectionPatch.js';
+import { markdownKeymap } from './markdownKeymap.js';
 
 function livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host) {
   if (disableDecorations || !shouldUseLivePreview(mode)) return [];
@@ -21,6 +22,7 @@ export function buildEditorExtensions(options = {}) {
   const livePreviewExtension = options.livePreviewExtension ?? markdownDecorations;
   const webKitSelectionGuard = options.webKitSelectionGuard ?? createWebKitSelectionGuard;
   const modeCompartment = options.modeCompartment;
+  const markdownKeymapExtension = options.markdownKeymapExtension ?? keymap.of(markdownKeymap);
 
   const extensions = [
     basicSetup,
@@ -39,6 +41,7 @@ export function buildEditorExtensions(options = {}) {
   }
 
   extensions.push(
+    markdownKeymapExtension,
     keymap.of(defaultKeymap),
     EditorView.lineWrapping,
     EditorView.updateListener.of((update) => {
