@@ -2,7 +2,7 @@
 
 > 记录 `editor-build/src/decorations.js` + `editor-build/src/editor.js` 在实时 markdown 预览改造过程中遇到并解决过的问题，以及当前现状和之后计划。
 >
-> 状态：本文档已补充到 2026-06-14 的 Editor Web Core 抽离、source/live 切换、fenced code / blockquote / code block 连续渲染修复、列表 marker 可见策略，以及禁用 WKWebView `beforeinput` 拦截后的输入恢复。早期 `Decoration.line` 路线已被后续实现替换为更保守的 `Decoration.mark` + 局部 replace/widget 方案。
+> 状态：本文档已补充到 2026-07-29 的 Editor Web Core 抽离、source/live 切换、fenced code / blockquote / code block 连续渲染修复、列表 marker 可见策略、Markdown 快捷键、轻量 fenced code token 高亮，以及禁用 WKWebView `beforeinput` 拦截后的输入恢复。早期 `Decoration.line` 路线已被后续实现替换为更保守的 `Decoration.mark` + 局部 replace/widget 方案。
 
 ---
 
@@ -142,6 +142,7 @@
 - `**strong**` / `*em*` / `` `inline` `` 行内样式
 - `- bullet` / `1. ordered` 列表 marker 保持可见，作为编辑锚点
 - 围栏代码块（` ```js\nfoo\n``` `）整块浅灰底 + 等宽
+- 围栏代码块内有轻量 token 高亮：keyword / string / number / comment
 - 缩进式代码块（4 空格）
 - 引用（`> ...`）连续行共享左边框，活动行也不断
 - 内层 `>` 全部隐藏
@@ -153,7 +154,8 @@
 - `minimalDecorations()` A/B 测试插件已移除。
 - `editor.js` 已拆薄，诊断日志通过 host bridge 进入 Swift。
 - 列表 marker 目前选择保持可见，不做 bullet widget 替换。视觉更接近 source，但交互稳定性更好。
-- 没有键盘加速键：粗体、斜体、链接、代码块等 Markdown 快捷输入还没接。
+- Markdown 快捷键已经接入 Editor Web Core，WKWebView 和 Electron spike 共用同一组 commands / keymap。
+- 代码高亮是轻量正则 token 方案，不是完整语言 parser；支持 `python/py`、`javascript/js/jsx/ts/tsx`、`swift`、`json`、`html`、`css`、`shell/bash/sh/zsh`。
 - 没有图片语法（`![](url)`）支持。
 
 ### 残留的诊断框架
@@ -172,7 +174,7 @@
 1. **按 `docs/editor-regression-checklist.md` 跑 WKWebView / Electron 对照**：覆盖输入、source/live、heading、quote、inline code、fenced code、list、中文输入。
 2. **删死代码**：评估是否彻底移除未安装的 `installWebKitBeforeInputPatch`，或继续保留为历史参考。
 3. **Electron spike**：继续用 `editor-build/electron/` 复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
-4. **代码高亮**：fenced code 目前只做块级背景和等宽字体，尚未按语言做语法高亮。
+4. **手动确认代码高亮边界**：重点看未知语言、空 info string、长行、中文注释、active line 编辑时的视觉稳定性。
 
 ### 中期
 
@@ -180,8 +182,8 @@
    - `BulletWidget.eq` 写得正确（return `other instanceof BulletWidget`），理论上次次重建也能复用 DOM
    - `OrderedBulletWidget` 也类似
    - 但要先把 `addHide` 换成 `addReplaceWithWidget`，并在新一轮真机测试里**特别盯光标**（task #67 的惨痛教训）
-2. **快捷键**：⌘B / ⌘I / ⌘K / ⌘E 之类
-3. **图片语法**：`![alt](url)` 解析 + 显示
+2. **图片语法**：`![alt](url)` 解析 + 显示
+3. **更完整的 Markdown 扩展**：strikethrough、task list、table、nested list indentation commands。
 
 ### 长期（task #47 + 后续）
 

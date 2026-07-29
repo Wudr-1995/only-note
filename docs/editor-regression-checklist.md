@@ -149,6 +149,7 @@ Expected:
 - Opening fence and language hide when inactive.
 - Closing fence is visible when active.
 - Code block rows share a continuous block background.
+- Known languages highlight keyword, string, number, and comment tokens.
 - Typing inside the code block remains editable.
 
 ### Lists
