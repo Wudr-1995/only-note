@@ -10,6 +10,11 @@
 
 - Product shell: Swift/AppKit `NSPanel` + `WKWebView`.
 - Editor core: CodeMirror 6 modules under `editor-build/src/`.
+- App-level shortcuts are handled by AppKit. `Cmd+E` is routed through
+  `StickyPanel.performKeyEquivalent` so the WebView does not swallow source/live
+  toggles.
+- Markdown formatting shortcuts are handled by the shared CodeMirror Web Core in
+  `editor-build/src/markdownKeymap.js`.
 - WKWebView-specific behavior:
   - enabled: `createWebKitSelectionGuard`
   - disabled: custom `beforeinput` interception
@@ -75,12 +80,39 @@ Expected:
 - Press `Cmd+E` to enter source mode.
 - Edit raw Markdown.
 - Press `Cmd+E` again to return to live mode.
+- Press `Cmd+Shift+E` once while editing.
 
 Expected:
 
 - Source mode shows raw Markdown markers.
 - Live mode restores decorations.
 - Cursor remains editable after both toggles.
+- `Cmd+Shift+E` does not toggle source mode.
+
+### Shortcut Matrix
+
+App-level shortcuts:
+
+| Shortcut | Scope | Expected behavior |
+| --- | --- | --- |
+| `Cmd+E` | Sticky window | Toggle source/live mode. |
+| `Cmd+Shift+N` | Global/app | Create a new sticky. |
+
+Markdown shortcuts:
+
+| Shortcut | Expected behavior |
+| --- | --- |
+| `Cmd+B` / `Cmd+Shift+B` | Toggle bold using `**text**`. |
+| `Cmd+I` / `Cmd+Shift+I` | Toggle italic using `*text*`. |
+| ``Cmd+` `` | Toggle inline code using backticks. |
+| `Cmd+K` / `Cmd+Shift+K` | Insert `[text](url)` link Markdown. |
+| `Cmd+Option+1` | Toggle heading level 1. |
+| `Cmd+Option+2` | Toggle heading level 2. |
+| `Cmd+Option+3` | Toggle heading level 3. |
+| `Cmd+Shift+.` | Toggle blockquote markers. |
+| `Cmd+Shift+8` | Toggle unordered list markers. |
+| `Cmd+Shift+7` | Toggle ordered list markers. |
+| `Cmd+Shift+C` | Toggle fenced code block. |
 
 ### Headings
 
@@ -149,7 +181,11 @@ Expected:
 - Opening fence and language hide when inactive.
 - Closing fence is visible when active.
 - Code block rows share a continuous block background.
-- Known languages highlight keyword, string, number, and comment tokens.
+- Python, JavaScript/TypeScript/JSX/TSX, Swift, and Shell highlight keywords,
+  strings, numbers, and comments.
+- JSON, HTML, and CSS aliases currently receive lightweight generic token
+  styling where the tokenizer can identify strings, numbers, and comments; they
+  are not full language parsers.
 - Typing inside the code block remains editable.
 
 ### Lists
