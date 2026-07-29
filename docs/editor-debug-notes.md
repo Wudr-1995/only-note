@@ -162,7 +162,7 @@
 
 - `reportToSwift` / `reportError` / `reportLog` 三个函数保留——以后再有 bug 排查还能用。
 - `selectionGuard` 里的日志还在，能在日志里看到 `selectionGuard: dropped spurious select→0`，方便确认 guard 还在工作。
-- WKWebView `beforeinput` 拦截补丁仍保留在 `platformPatches/webkitSelectionPatch.js` 文件中作为历史参考，但不再由 `boot.js` 安装。
+- WKWebView `beforeinput` 拦截补丁已经从源码移除；历史结论保留在本文档中，避免后续误把旧补丁当成可用路径。
 - `decorations.js` 的 visit 整体还在 `try { ... } catch (err) { reportError(`visit(${name})`, err); }` 包住，单个节点出错不会让整个 walker 抛——保留。
 
 ---
@@ -172,9 +172,8 @@
 ### 短期（清理 + 收尾）
 
 1. **按 `docs/editor-regression-checklist.md` 跑 WKWebView / Electron 对照**：覆盖输入、source/live、heading、quote、inline code、fenced code、list、中文输入。
-2. **删死代码**：评估是否彻底移除未安装的 `installWebKitBeforeInputPatch`，或继续保留为历史参考。
-3. **Electron spike**：继续用 `editor-build/electron/` 复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
-4. **手动确认代码高亮边界**：重点看未知语言、空 info string、长行、中文注释、active line 编辑时的视觉稳定性。
+2. **Electron spike**：继续用 `editor-build/electron/` 复用同一套 Editor Web Core，验证历史光标问题在 Chromium 中是否更容易调试或自然消失。
+3. **手动确认代码高亮边界**：重点看未知语言、空 info string、长行、中文注释、active line 编辑时的视觉稳定性。
 
 ### 中期
 
