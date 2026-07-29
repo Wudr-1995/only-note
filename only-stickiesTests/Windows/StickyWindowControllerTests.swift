@@ -21,8 +21,22 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertFalse(StickyWindowController.isSourceModeShortcut(event))
     }
 
+    func testCloseStickyShortcutMatchesCommandWKeyDown() throws {
+        let event = try makeKeyEvent(characters: "w", keyCode: 13, modifierFlags: [.command])
+
+        XCTAssertTrue(StickyWindowController.isCloseStickyShortcut(event))
+    }
+
+    func testCloseStickyShortcutDoesNotMatchShiftCommandW() throws {
+        let event = try makeKeyEvent(characters: "w", keyCode: 13, modifierFlags: [.command, .shift])
+
+        XCTAssertFalse(StickyWindowController.isCloseStickyShortcut(event))
+    }
+
     private func makeKeyEvent(
         type: NSEvent.EventType = .keyDown,
+        characters: String = "e",
+        keyCode: UInt16 = 14,
         modifierFlags: NSEvent.ModifierFlags
     ) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(
@@ -32,10 +46,10 @@ final class StickyWindowControllerTests: XCTestCase {
             timestamp: 0,
             windowNumber: 0,
             context: nil,
-            characters: "e",
-            charactersIgnoringModifiers: "e",
+            characters: characters,
+            charactersIgnoringModifiers: characters,
             isARepeat: false,
-            keyCode: 14
+            keyCode: keyCode
         ))
     }
 }

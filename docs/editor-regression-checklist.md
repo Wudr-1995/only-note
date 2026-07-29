@@ -96,7 +96,9 @@ App-level shortcuts:
 | Shortcut | Scope | Expected behavior |
 | --- | --- | --- |
 | `Cmd+E` | Sticky window | Toggle source/live mode. |
+| `Cmd+W` | Sticky window/File menu | Close the current sticky window without deleting its note file. |
 | `Cmd+Shift+N` | Global/app | Create a new sticky. |
+| `Cmd+Q` | App menu | Quit only-stickies. |
 
 Markdown shortcuts:
 

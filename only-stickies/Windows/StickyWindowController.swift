@@ -8,6 +8,10 @@ final class StickyPanel: NSPanel {
             stickyController?.toggleSourceMode()
             return true
         }
+        if StickyWindowController.isCloseStickyShortcut(event) {
+            performClose(nil)
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -97,9 +101,21 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Source mode toggle
 
     static func isSourceModeShortcut(_ event: NSEvent) -> Bool {
+        isCommandShortcut(event, charactersIgnoringModifiers: "e")
+    }
+
+    static func isCloseStickyShortcut(_ event: NSEvent) -> Bool {
+        isCommandShortcut(event, charactersIgnoringModifiers: "w")
+    }
+
+    private static func isCommandShortcut(
+        _ event: NSEvent,
+        charactersIgnoringModifiers: String
+    ) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        return flags == .command && event.charactersIgnoringModifiers?.lowercased() == "e"
+        return flags == .command
+            && event.charactersIgnoringModifiers?.lowercased() == charactersIgnoringModifiers
     }
 
     @objc func toggleSourceMode() {

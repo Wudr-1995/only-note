@@ -49,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  keyEquivalent: "n")
         fileMenu.addItem(newItem)
         newItem.target = wm
+        let closeItem = NSMenuItem(title: "Close Sticky",
+                                   action: #selector(NSWindow.performClose(_:)),
+                                   keyEquivalent: "w")
+        fileMenu.addItem(closeItem)
         fileMenuItem.submenu = fileMenu
 
         NSApp.mainMenu = mainMenu
