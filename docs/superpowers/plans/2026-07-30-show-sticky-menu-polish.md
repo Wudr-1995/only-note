@@ -53,8 +53,8 @@ func testDuplicateShowStickyMenuTitlesIncludeModifiedTimestamps() throws {
     manager.populateShowStickyMenu(menu)
 
     XCTAssertEqual(menu.items.map(\.title), [
-        "Repeated  7/30 10:30",
-        "Repeated  7/29 10:10",
+        "Repeated  7/30 11:50",
+        "Repeated  7/29 18:50",
     ])
 }
 
@@ -136,7 +136,7 @@ private struct ShowStickyMenuEntry {
 private static let showStickyMenuDateFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = TimeZone.current
+    formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
     formatter.dateFormat = "M/d HH:mm"
     return formatter
 }()

@@ -106,6 +106,8 @@ File menu:
 - Items are sorted by `modifiedAt`, newest first.
 - Item titles use `TitleExtractor`: the first non-blank note line, with leading
   Markdown heading markers removed.
+- Visible stickies are checked in `Show Sticky`; hidden stickies are unchecked.
+- Duplicate note titles are disambiguated with a compact modified timestamp.
 - Selecting an item shows only that sticky; it does not show every hidden sticky.
 
 Markdown shortcuts:

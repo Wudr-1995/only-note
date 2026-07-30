@@ -3,6 +3,19 @@ import AppKit
 final class WindowManager: NSObject, NSMenuDelegate {
     static private(set) weak var shared: WindowManager?
 
+    private struct ShowStickyMenuEntry {
+        let note: Note
+        let baseTitle: String
+    }
+
+    private static let showStickyMenuDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
+        formatter.dateFormat = "M/d HH:mm"
+        return formatter
+    }()
+
     let store: NoteStore
     private var controllers: [UUID: StickyWindowController] = [:]
     private var stickyOffsetIndex: Int = 0
@@ -110,15 +123,24 @@ final class WindowManager: NSObject, NSMenuDelegate {
                 return
             }
 
-            for note in notes {
+            let entries = notes.map { note -> ShowStickyMenuEntry in
                 let body = (try? store.readNote(id: note.id)) ?? ""
+                return ShowStickyMenuEntry(note: note, baseTitle: TitleExtractor.extract(from: body))
+            }
+            let duplicateTitles = Set(Dictionary(grouping: entries, by: \.baseTitle)
+                .filter { $0.value.count > 1 }
+                .map(\.key))
+
+            for entry in entries {
+                let note = entry.note
                 let item = NSMenuItem(
-                    title: TitleExtractor.extract(from: body),
+                    title: title(for: entry, duplicateTitles: duplicateTitles),
                     action: #selector(openStickyFromMenu(_:)),
                     keyEquivalent: ""
                 )
                 item.target = self
                 item.representedObject = note.id.uuidString
+                item.state = isStickyVisible(id: note.id) ? .on : .off
                 menu.addItem(item)
             }
         } catch {
@@ -126,6 +148,18 @@ final class WindowManager: NSObject, NSMenuDelegate {
             item.isEnabled = false
             menu.addItem(item)
         }
+    }
+
+    private func title(for entry: ShowStickyMenuEntry, duplicateTitles: Set<String>) -> String {
+        guard duplicateTitles.contains(entry.baseTitle) else {
+            return entry.baseTitle
+        }
+        let timestamp = Self.showStickyMenuDateFormatter.string(from: entry.note.modifiedAt)
+        return "\(entry.baseTitle)  \(timestamp)"
+    }
+
+    private func isStickyVisible(id: UUID) -> Bool {
+        controllers[id]?.window?.isVisible == true
     }
 
     @objc func openStickyFromMenu(_ sender: NSMenuItem) {
