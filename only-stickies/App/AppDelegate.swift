@@ -53,6 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                    action: #selector(NSWindow.performClose(_:)),
                                    keyEquivalent: "w")
         fileMenu.addItem(closeItem)
+        let openStickyItem = NSMenuItem(title: "Open Sticky…",
+                                        action: #selector(WindowManager.openStickySearchFromMenu),
+                                        keyEquivalent: "o")
+        openStickyItem.keyEquivalentModifierMask = [.command, .shift]
+        openStickyItem.target = wm
+        fileMenu.addItem(openStickyItem)
         let showStickyItem = NSMenuItem(title: "Show Sticky", action: nil, keyEquivalent: "")
         let showStickyMenu = NSMenu(title: "Show Sticky")
         showStickyMenu.delegate = wm

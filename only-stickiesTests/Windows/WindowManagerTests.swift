@@ -119,4 +119,18 @@ final class WindowManagerTests: XCTestCase {
         XCTAssertEqual(first.window?.isVisible, true)
         XCTAssertEqual(second.window?.isVisible, false)
     }
+
+    func testShowStickyByIDOpensOnlyRequestedSticky() throws {
+        let manager = WindowManager(store: store)
+        let first = try XCTUnwrap(manager.createNewSticky())
+        let second = try XCTUnwrap(manager.createNewSticky())
+
+        first.window?.orderOut(nil)
+        second.window?.orderOut(nil)
+
+        XCTAssertEqual(manager.showSticky(id: second.noteID), true)
+
+        XCTAssertEqual(first.window?.isVisible, false)
+        XCTAssertEqual(second.window?.isVisible, true)
+    }
 }

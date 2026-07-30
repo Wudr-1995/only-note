@@ -98,6 +98,7 @@ App-level shortcuts:
 | `Cmd+E` | Sticky window | Toggle source/live mode. |
 | `Cmd+W` | Sticky window/File menu | Close the current sticky window without deleting its note file. |
 | `Cmd+Shift+N` | Global/app | Create a new sticky. |
+| `Cmd+Shift+O` | File menu | Open the sticky search switcher. |
 | `Cmd+Q` | App menu | Quit only-stickies. |
 
 File menu:
@@ -109,6 +110,8 @@ File menu:
 - Visible stickies are checked in `Show Sticky`; hidden stickies are unchecked.
 - Duplicate note titles are disambiguated with a compact modified timestamp.
 - Selecting an item shows only that sticky; it does not show every hidden sticky.
+- `Open Sticky...` opens a search window; typing filters titles and bodies.
+- In the search window, Return opens the selected sticky and Escape closes the window.
 
 Markdown shortcuts:
 

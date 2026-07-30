@@ -21,6 +21,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
     private var stickyOffsetIndex: Int = 0
     private var fileWatcher: FileWatcher?
     private var lastExternalCheck: Date = .distantPast
+    private var stickySearchController: StickySearchWindowController?
 
     init(store: NoteStore) {
         self.store = store
@@ -99,6 +100,17 @@ final class WindowManager: NSObject, NSMenuDelegate {
         return showSticky(id: noteID)
     }
 
+    // MARK: - Search
+
+    @objc func openStickySearchFromMenu() {
+        if stickySearchController == nil {
+            stickySearchController = StickySearchWindowController(store: store) { [weak self] id in
+                _ = self?.showSticky(id: id)
+            }
+        }
+        stickySearchController?.showSearch()
+    }
+
     // MARK: - Show from menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -171,7 +183,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
     }
 
     @discardableResult
-    private func showSticky(id noteID: UUID) -> Bool {
+    func showSticky(id noteID: UUID) -> Bool {
         if let existing = controllers[noteID] {
             existing.window?.makeKeyAndOrderFront(nil)
             return true
