@@ -111,7 +111,10 @@ File menu:
 - Duplicate note titles are disambiguated with a compact modified timestamp.
 - Selecting an item shows only that sticky; it does not show every hidden sticky.
 - `Open Sticky...` opens a search window; typing filters titles and bodies.
+- In the search window, Up/Down moves the selected result.
 - In the search window, Return opens the selected sticky and Escape closes the window.
+- Body matches show a compact preview around the matching text.
+- A query with no matches shows `No stickies found`.
 
 Markdown shortcuts:
 

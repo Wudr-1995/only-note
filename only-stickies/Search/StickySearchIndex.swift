@@ -46,9 +46,31 @@ enum StickySearchIndex {
            let matchingLine = lines.first(where: {
                $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
            }) {
-            return matchingLine == title ? "" : matchingLine
+            return matchingLine == title ? "" : compactPreview(from: matchingLine, query: query)
         }
 
         return lines.first(where: { $0 != title }) ?? ""
+    }
+
+    private static func compactPreview(from line: String, query: String) -> String {
+        guard line.count > 80 else { return line }
+
+        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let matchIndex = words.firstIndex(where: {
+            $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }) else {
+            return line
+        }
+
+        let start = max(matchIndex - 3, 0)
+        let end = min(matchIndex + 4, words.count - 1)
+        var preview = words[start...end].joined(separator: " ")
+        if start > 0 {
+            preview = "..." + preview
+        }
+        if end < words.count - 1 {
+            preview += "..."
+        }
+        return preview
     }
 }

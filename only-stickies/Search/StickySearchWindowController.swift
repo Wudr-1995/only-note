@@ -19,6 +19,7 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
 
     private let searchField = NSSearchField()
     private let tableView = NSTableView()
+    private let emptyStateLabel = NSTextField(labelWithString: "No stickies found")
 
     private static let modifiedDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -85,6 +86,12 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
         tableView.doubleAction = #selector(openSelectedResult)
         tableView.translatesAutoresizingMaskIntoConstraints = false
 
+        emptyStateLabel.alignment = .center
+        emptyStateLabel.textColor = .secondaryLabelColor
+        emptyStateLabel.font = .systemFont(ofSize: 13)
+        emptyStateLabel.isHidden = true
+        emptyStateLabel.translatesAutoresizingMaskIntoConstraints = false
+
         let scrollView = NSScrollView()
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
@@ -93,6 +100,7 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
 
         contentView.addSubview(searchField)
         contentView.addSubview(scrollView)
+        contentView.addSubview(emptyStateLabel)
 
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
@@ -103,6 +111,9 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
             scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
+
+            emptyStateLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            emptyStateLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
         ])
     }
 
@@ -117,6 +128,7 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
     private func refreshResults() {
         results = (try? StickySearchIndex.search(store: store, query: searchField.stringValue)) ?? []
         tableView.reloadData()
+        emptyStateLabel.isHidden = !results.isEmpty
         if results.isEmpty {
             tableView.deselectAll(nil)
         } else {

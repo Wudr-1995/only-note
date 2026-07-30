@@ -55,4 +55,24 @@ final class StickySearchIndexTests: XCTestCase {
         XCTAssertEqual(results.map(\.title), ["Meeting", "Project Alpha"])
         XCTAssertEqual(results.first?.preview, "mentions ALPHA in body")
     }
+
+    func testBodyMatchPreviewShowsCompactContextAroundQuery() throws {
+        let id = UUID()
+        let date = Date(timeIntervalSince1970: 100)
+        try store.writeNote(
+            id: id,
+            body: """
+            Research
+            This is a long planning sentence before the search target and the alpha decision appears near the middle with more trailing context afterward.
+            """
+        )
+        try store.saveDatabase(Database(notes: [
+            id.uuidString: Note(id: id, color: .yellow, frame: .default, pinned: false,
+                                createdAt: date, modifiedAt: date),
+        ]))
+
+        let result = try XCTUnwrap(StickySearchIndex.search(store: store, query: "alpha").first)
+
+        XCTAssertEqual(result.preview, "...target and the alpha decision appears near the...")
+    }
 }
