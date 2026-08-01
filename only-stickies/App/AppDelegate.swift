@@ -2,9 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var windowManager: WindowManager?
     var hotkey: HotkeyManager?
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Build window manager
@@ -30,9 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        // action = nil routes Cmd+, through the responder chain to the
-        // SwiftUI Settings scene's standard showSettingsWindow: handler.
-        let settingsItem = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(openSettingsWindowFromMenu(_:)),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
         appMenu.addItem(settingsItem)
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
@@ -101,5 +105,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let wm = windowManager else { return false }
         let url = URL(fileURLWithPath: filename)
         return wm.openNote(at: url)
+    }
+
+    @objc private func openSettingsWindowFromMenu(_ sender: Any?) {
+        if let settingsWindow {
+            settingsWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 320),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Settings"
+        window.contentView = NSHostingView(rootView: SettingsView())
+        window.delegate = self
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settingsWindow {
+            settingsWindow = nil
+        }
     }
 }

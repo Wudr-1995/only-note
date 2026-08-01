@@ -41,10 +41,23 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.defaultFontSize, 16.0)
     }
 
+    func testDefaultFontSizeIsClampedToSupportedRange() {
+        store.defaultFontSize = 4
+        XCTAssertEqual(store.defaultFontSize, 10.0)
+
+        store.defaultFontSize = 42
+        XCTAssertEqual(store.defaultFontSize, 20.0)
+    }
+
     func testHasOnboardedRoundTrips() {
         XCTAssertFalse(store.hasOnboarded)
         store.hasOnboarded = true
         XCTAssertTrue(store.hasOnboarded)
+    }
+
+    func testCurrentStorageURLDefaultsToNotesRootURL() {
+        XCTAssertEqual(store.currentStorageURL, store.notesRootURL)
+        XCTAssertTrue(store.usesDefaultStorageURL)
     }
 
     func testDocumentsFolderSelectionUsesOnlyStickiesSubfolder() {
@@ -68,5 +81,14 @@ final class SettingsStoreTests: XCTestCase {
 
         XCTAssertNil(store.resolveStorageBookmark())
         XCTAssertNil(defaults.data(forKey: "storagePathBookmark"))
+    }
+
+    func testClearStorageBookmarkReturnsToDefaultStorage() {
+        defaults.set(Data([0, 1, 2, 3]), forKey: "storagePathBookmark")
+
+        store.clearStorageBookmark()
+
+        XCTAssertNil(defaults.data(forKey: "storagePathBookmark"))
+        XCTAssertNil(store.resolveStorageBookmark())
     }
 }

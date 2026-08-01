@@ -32,15 +32,23 @@ final class SettingsStore {
     var defaultFontSize: Double {
         get {
             let value = defaults.double(forKey: kDefaultFontSize)
-            return value > 0 ? value : 13.0
+            return value > 0 ? clampedFontSize(value) : 13.0
         }
-        set { defaults.set(newValue, forKey: kDefaultFontSize) }
+        set { defaults.set(clampedFontSize(newValue), forKey: kDefaultFontSize) }
     }
 
     var notesRootURL: URL {
         // Default: ~/Documents/only-stickies
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         return docs.appendingPathComponent("only-stickies")
+    }
+
+    var currentStorageURL: URL {
+        resolveStorageBookmark() ?? notesRootURL
+    }
+
+    var usesDefaultStorageURL: Bool {
+        currentStorageURL.standardizedFileURL.path == notesRootURL.standardizedFileURL.path
     }
 
     func normalizedStorageURL(for url: URL) -> URL {
@@ -71,6 +79,10 @@ final class SettingsStore {
         }
     }
 
+    func clearStorageBookmark() {
+        defaults.removeObject(forKey: kStoragePathBookmark)
+    }
+
     /// Returns the user-chosen URL if set, otherwise nil.
     func resolveStorageBookmark() -> URL? {
         guard let data = defaults.data(forKey: kStoragePathBookmark) else { return nil }
@@ -90,5 +102,9 @@ final class SettingsStore {
             defaults.removeObject(forKey: kStoragePathBookmark)
             return nil
         }
+    }
+
+    private func clampedFontSize(_ value: Double) -> Double {
+        min(max(value, 10.0), 20.0)
     }
 }

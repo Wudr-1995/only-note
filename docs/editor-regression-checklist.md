@@ -116,6 +116,17 @@ File menu:
 - Body matches show a compact preview around the matching text.
 - A query with no matches shows `No stickies found`.
 
+Settings:
+
+- Open Settings with `Cmd+,`.
+- Confirm Storage shows either `Default Location` or `Custom Location`.
+- Confirm the storage path truncates in the middle when the window is narrow.
+- Click `Reveal in Finder` and confirm Finder selects or opens the current storage folder.
+- Click `Change...`, choose a folder, and confirm Storage switches to `Custom Location`.
+- Click `Use Default` and confirm Storage returns to `~/Documents/only-stickies`.
+- Confirm `Use Default` is disabled while the default storage folder is active.
+- Move Default Font Size across the slider range and confirm it stays within 10...20 pt.
+
 Markdown shortcuts:
 
 | Shortcut | Expected behavior |

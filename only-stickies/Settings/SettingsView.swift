@@ -5,33 +5,55 @@ struct SettingsView: View {
     @AppStorage("defaultColor") private var defaultColorRaw: String = NoteColor.yellow.rawValue
     @AppStorage("defaultFontSize") private var defaultFontSize: Double = 13.0
     @State private var notesPath: String = ""
+    @State private var usesDefaultStorage = true
 
     var body: some View {
         TabView {
             generalTab.tabItem { Label("General", systemImage: "gear") }
             appearanceTab.tabItem { Label("Appearance", systemImage: "paintbrush") }
         }
-        .frame(width: 480, height: 320)
+        .frame(width: 560, height: 320)
         .onAppear {
-            notesPath = SettingsStore.shared.resolveStorageBookmark()?.path
-                ?? SettingsStore.shared.notesRootURL.path
+            refreshSettingsState()
+            defaultFontSize = SettingsStore.shared.defaultFontSize
         }
     }
 
     private var generalTab: some View {
-        Form {
-            Section("Storage") {
-                HStack {
-                    Text(notesPath).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Button("Change…") { pickStorageFolder() }
-                }
-                Text("Stickies are saved in db.json and notes/*.md under this folder.")
-                    .font(.caption)
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Storage")
+                    .font(.headline)
+                Text(usesDefaultStorage ? "Default Location" : "Custom Location")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(notesPath)
+                    .font(.system(.body, design: .monospaced))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 8) {
+                    Button("Change…") { pickStorageFolder() }
+                    Button("Reveal in Finder") { revealStorageFolder() }
+                    Button("Use Default") { useDefaultStorageFolder() }
+                        .disabled(usesDefaultStorage)
+                }
+
+                Text("Stickies are saved in db.json and notes/*.md under this folder.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
         }
-        .padding(20)
+        .padding(.horizontal, 24)
+        .padding(.top, 28)
+        .padding(.bottom, 20)
     }
 
     private var appearanceTab: some View {
@@ -67,7 +89,24 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             SettingsStore.shared.saveStorageBookmark(url)
-            notesPath = SettingsStore.shared.normalizedStorageURL(for: url).path
+            refreshSettingsState()
         }
+    }
+
+    private func revealStorageFolder() {
+        let url = SettingsStore.shared.currentStorageURL
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func useDefaultStorageFolder() {
+        SettingsStore.shared.clearStorageBookmark()
+        refreshSettingsState()
+    }
+
+    private func refreshSettingsState() {
+        let store = SettingsStore.shared
+        notesPath = store.currentStorageURL.path
+        usesDefaultStorage = store.usesDefaultStorageURL
     }
 }
