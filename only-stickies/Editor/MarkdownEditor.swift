@@ -23,6 +23,8 @@ final class MarkdownEditor: NSView {
     private let messageBridge = MessageBridge()
     private var isSourceMode = false
     private var didLoad = false
+    private var backgroundCSSColor = "transparent"
+    private var contextMenu: NSMenu?
     // Last body pushed to the editor via setContent. Used to dedupe
     // identical calls (the file watcher can fire many events for one
     // save, and iCloud's `bird` re-touches the file after we write it
@@ -127,6 +129,17 @@ final class MarkdownEditor: NSView {
                                    completionHandler: nil)
     }
 
+    func setBackgroundColor(_ cssColor: String) {
+        backgroundCSSColor = cssColor
+        applyBackgroundColor()
+    }
+
+    func installContextMenu(_ menu: NSMenu) {
+        contextMenu = menu
+        self.menu = menu
+        webView.menu = menu
+    }
+
     func focus() {
         // Hand focus to the WKWebView, then explicitly focus the
         // contentEditable inside it. WKWebView's first-responder
@@ -143,6 +156,7 @@ final class MarkdownEditor: NSView {
     private func handleMessage(type: String, text: String?) {
         switch type {
         case "ready":
+            applyBackgroundColor()
             delegate?.editorDidBecomeReady(self)
         case "change":
             if let text = text {
@@ -155,6 +169,8 @@ final class MarkdownEditor: NSView {
             editorLogger.log("JS: \(text ?? "", privacy: .public)")
         case "error":
             editorLogger.error("JS error: \(text ?? "", privacy: .public)")
+        case "contextMenu":
+            showContextMenu(requestJSON: text)
         default:
             editorLogger.warning("Unknown editor message type: \(type, privacy: .public)")
         }
@@ -176,6 +192,47 @@ final class MarkdownEditor: NSView {
 
         let resourcesDir = htmlURL.deletingLastPathComponent()
         webView.loadFileURL(htmlURL, allowingReadAccessTo: resourcesDir)
+    }
+
+    private func applyBackgroundColor() {
+        guard didLoad else { return }
+        let json: String
+        do {
+            let data = try JSONSerialization.data(withJSONObject: backgroundCSSColor,
+                                                   options: [.fragmentsAllowed])
+            guard let str = String(data: data, encoding: .utf8) else {
+                editorLogger.error("Failed to decode JSON for background color")
+                return
+            }
+            json = str
+        } catch {
+            editorLogger.error("Failed to JSON-encode background color: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        webView.evaluateJavaScript("window.__editorSetBackgroundColor?.(\(json))",
+                                   completionHandler: nil)
+    }
+
+    private func showContextMenu(requestJSON: String?) {
+        guard let contextMenu else { return }
+        let point = contextMenuPoint(from: requestJSON)
+        contextMenu.popUp(positioning: nil, at: point, in: webView)
+    }
+
+    private func contextMenuPoint(from requestJSON: String?) -> NSPoint {
+        guard
+            let requestJSON,
+            let data = requestJSON.data(using: .utf8),
+            let request = try? JSONDecoder().decode(ContextMenuRequest.self, from: data)
+        else {
+            return NSPoint(x: webView.bounds.midX, y: webView.bounds.midY)
+        }
+        return NSPoint(x: request.x, y: webView.bounds.height - request.y)
+    }
+
+    private struct ContextMenuRequest: Decodable {
+        let x: CGFloat
+        let y: CGFloat
     }
 }
 

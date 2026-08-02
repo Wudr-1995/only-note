@@ -3,6 +3,29 @@ import XCTest
 @testable import only_stickies
 
 final class StickyWindowControllerTests: XCTestCase {
+    func testInstallsStickyContextMenuOnEditorWebView() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = Note(
+            id: UUID(),
+            color: .yellow,
+            frame: Frame(origin: .zero, size: CGSize(width: 320, height: 240)),
+            pinned: false,
+            createdAt: Date(),
+            modifiedAt: Date()
+        )
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        let editor = try XCTUnwrap(controller.editor)
+        let webView = try XCTUnwrap(editor.subviews.first)
+
+        XCTAssertNotNil(webView.menu)
+        XCTAssertNotNil(webView.menu(for: NSEvent()))
+        XCTAssertEqual(webView.menu?.items.first?.title, "Color")
+        XCTAssertEqual(webView.menu(for: NSEvent())?.items.first?.title, "Color")
+    }
+
     func testSourceModeShortcutMatchesCommandEKeyDown() throws {
         let event = try makeKeyEvent(modifierFlags: [.command])
 

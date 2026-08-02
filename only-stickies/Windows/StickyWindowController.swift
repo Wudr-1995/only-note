@@ -51,8 +51,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         window.title = ""
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
-        window.level = note.pinned ? .floating : .normal
         window.backgroundColor = NoteColorBridge.nsColor(for: note.color)
+        window.level = note.pinned ? .floating : .normal
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.delegate = nil   // set after super.init
 
@@ -68,6 +68,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         window.contentView!.addSubview(editor)
         self.editor = editor
         self.editor?.delegate = self
+        applyColor(note.color)
         editor.loadInitial()
 
         StickyContextMenu.install(on: window, controller: self)
@@ -95,7 +96,15 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Color
 
     func setColor(_ color: NoteColor) {
-        window?.backgroundColor = NoteColorBridge.nsColor(for: color)
+        applyColor(color)
+    }
+
+    private func applyColor(_ color: NoteColor) {
+        let backgroundColor = NoteColorBridge.nsColor(for: color)
+        window?.backgroundColor = backgroundColor
+        window?.contentView?.wantsLayer = true
+        window?.contentView?.layer?.backgroundColor = backgroundColor.cgColor
+        editor?.setBackgroundColor(NoteColorBridge.cssColor(for: color))
     }
 
     // MARK: - Source mode toggle

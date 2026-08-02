@@ -18,6 +18,19 @@
     // freezing — loadFileURL with this query string from Swift.
     const params = new URLSearchParams(location.search);
     window.__editorDisableDecorations = params.get('nodebug') === '1';
+    window.__editorSetBackgroundColor = function(color) {
+      document.documentElement.style.setProperty('--sticky-background', color || 'transparent');
+    };
+    document.addEventListener('contextmenu', function(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (window.webkit?.messageHandlers?.editor) {
+        window.webkit.messageHandlers.editor.postMessage({
+          type: 'contextMenu',
+          text: JSON.stringify({ x: event.clientX, y: event.clientY })
+        });
+      }
+    }, true);
     window.__editorBoot(target, '');
     // Signal ready to Swift so it can call setContent.
     if (window.webkit?.messageHandlers?.editor) {
@@ -26,4 +39,3 @@
   </script>
 </body>
 </html>
-

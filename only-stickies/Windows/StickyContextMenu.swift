@@ -45,6 +45,7 @@ enum StickyContextMenu {
         menu.addItem(deleteItem)
 
         window.contentView?.menu = menu
+        controller.editor?.installContextMenu(menu)
     }
 }
 

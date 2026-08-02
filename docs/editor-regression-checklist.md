@@ -89,6 +89,18 @@ Expected:
 - Cursor remains editable after both toggles.
 - `Cmd+Shift+E` does not toggle source mode.
 
+### Sticky Color
+
+- Create or open a sticky.
+- Change its color from the context menu.
+- Repeat for at least two colors.
+
+Expected:
+
+- The titlebar and editor area use the same sticky background color.
+- Markdown live-preview styling remains readable on the selected color.
+- Changing color does not disturb focus, cursor position, or content.
+
 ### Shortcut Matrix
 
 App-level shortcuts:

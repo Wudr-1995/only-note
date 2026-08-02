@@ -14,6 +14,7 @@
 		0C59504C1D3A0D483461DE36 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7A9C29102843AC048C952F /* WindowManager.swift */; };
 		135F75E2886C94B493E5FA6D /* codemirror.bundle.js.map in Resources */ = {isa = PBXBuildFile; fileRef = 6D66A3F59884DC7BE0CF3877 /* codemirror.bundle.js.map */; };
 		192B5805EC15DF8CF832878F /* ScreenHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 582CB4DCDEDF3AD7F6BEE40C /* ScreenHelper.swift */; };
+		1A0F14FE07CB1B115B3802CB /* NoteColorBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2076BD64C42190E9C0D8088F /* NoteColorBridgeTests.swift */; };
 		1C1099E9971885733511AB95 /* DatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19783E9BCE4A1C7DBAD771AA /* DatabaseTests.swift */; };
 		1F9A6EC77B230D0606037170 /* editor.html in Resources */ = {isa = PBXBuildFile; fileRef = 568A460646B7CB8BA40F8482 /* editor.html */; };
 		21D0BF12A37E7AEC0384E6F1 /* TitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79372983C3BC068724C0C1C2 /* TitleExtractor.swift */; };
@@ -64,6 +65,7 @@
 		0DCE4448C1D03A5C9B307968 /* StickySearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickySearchIndex.swift; sourceTree = "<group>"; };
 		166EE12641E09C8DDA5F46B4 /* codemirror.bundle.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = codemirror.bundle.js; sourceTree = "<group>"; };
 		19783E9BCE4A1C7DBAD771AA /* DatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseTests.swift; sourceTree = "<group>"; };
+		2076BD64C42190E9C0D8088F /* NoteColorBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteColorBridgeTests.swift; sourceTree = "<group>"; };
 		27B9536D4880C71204B8F570 /* NoteColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteColorTests.swift; sourceTree = "<group>"; };
 		2C73B4CDCBD4A86E8B519DEB /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		2FF5C056D87F16D9E9823AF8 /* Frame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Frame.swift; sourceTree = "<group>"; };
@@ -245,6 +247,7 @@
 		D414885FF9164B185B653F6F /* Windows */ = {
 			isa = PBXGroup;
 			children = (
+				2076BD64C42190E9C0D8088F /* NoteColorBridgeTests.swift */,
 				8BF84DF4B2C30BD11708B623 /* StickyWindowControllerTests.swift */,
 				6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */,
 			);
@@ -425,6 +428,7 @@
 				1C1099E9971885733511AB95 /* DatabaseTests.swift in Sources */,
 				037EDDB585F5B2F830C22DC4 /* FileWatcherTests.swift in Sources */,
 				E053126ECA60AC5D1F9FFAF3 /* FrameTests.swift in Sources */,
+				1A0F14FE07CB1B115B3802CB /* NoteColorBridgeTests.swift in Sources */,
 				40AC4075B75E76444E80073A /* NoteColorTests.swift in Sources */,
 				0737DF04BE77E4E0073705E5 /* NoteStoreTests.swift in Sources */,
 				421FE51BFB2A8E3FF49990F4 /* NoteTests.swift in Sources */,
