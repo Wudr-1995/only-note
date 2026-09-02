@@ -1,5 +1,8 @@
 import {
+  continueListMarkup,
+  indentListItem,
   insertLink,
+  outdentListItem,
   toggleBold,
   toggleFencedCode,
   toggleHeading,
@@ -11,6 +14,8 @@ import {
 } from './markdownCommands.js';
 
 export const markdownKeymap = [
+  { key: 'Enter', run: continueListMarkup },
+  { key: 'Tab', run: indentListItem, shift: outdentListItem },
   { key: 'Mod-b', run: toggleBold },
   { key: 'Mod-Shift-b', run: toggleBold },
   { key: 'Mod-i', run: toggleItalic },

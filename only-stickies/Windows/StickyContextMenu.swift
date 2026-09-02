@@ -4,6 +4,17 @@ enum StickyContextMenu {
     static func install(on window: NSWindow, controller: StickyWindowController) {
         let menu = NSMenu()
 
+        menu.addItem(NSMenuItem(title: "Cut",
+                                action: #selector(NSText.cut(_:)),
+                                keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Copy",
+                                action: #selector(NSText.copy(_:)),
+                                keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Paste",
+                                action: #selector(NSText.paste(_:)),
+                                keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+
         // Color submenu
         let colorItem = NSMenuItem(title: "Color", action: nil, keyEquivalent: "")
         let colorMenu = NSMenu()
@@ -12,7 +23,9 @@ enum StickyContextMenu {
                                   action: #selector(StickyContextMenuActions.setColor(_:)),
                                   keyEquivalent: "")
             item.target = StickyContextMenuActions.shared
+            item.image = swatchImage(for: color)
             item.representedObject = ["controller": controller, "color": color.rawValue]
+            item.state = color == controller.currentColor ? .on : .off
             colorMenu.addItem(item)
         }
         colorItem.submenu = colorMenu
@@ -47,6 +60,35 @@ enum StickyContextMenu {
         window.contentView?.menu = menu
         controller.editor?.installContextMenu(menu)
     }
+
+    static func updateColorItems(in menu: NSMenu, for controller: StickyWindowController) {
+        guard let colorMenu = menu.item(withTitle: "Color")?.submenu else { return }
+
+        for item in colorMenu.items {
+            guard let dict = item.representedObject as? [String: Any],
+                  let raw = dict["color"] as? String,
+                  let color = NoteColor(rawValue: raw) else { continue }
+            item.state = color == controller.currentColor ? .on : .off
+        }
+    }
+
+    private static func swatchImage(for color: NoteColor) -> NSImage {
+        let size = NSSize(width: 14, height: 14)
+        let image = NSImage(size: size)
+        image.lockFocus()
+
+        let rect = NSRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
+        NoteColorBridge.nsColor(for: color).setFill()
+        path.fill()
+        NSColor.separatorColor.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
+    }
 }
 
 final class StickyContextMenuActions: NSObject {
@@ -59,6 +101,9 @@ final class StickyContextMenuActions: NSObject {
               let color = NoteColor(rawValue: raw) else { return }
         controller.setColor(color)
         controller.persistColor(color)
+        if let menu = controller.window?.contentView?.menu {
+            StickyContextMenu.updateColorItems(in: menu, for: controller)
+        }
     }
 
     @objc func togglePin(_ sender: NSMenuItem) {

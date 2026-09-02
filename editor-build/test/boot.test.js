@@ -46,6 +46,23 @@ test('buildEditorExtensions includes WebKit guard only for WebKit platform', () 
   assert.equal(browserExtensions.includes(guard), false);
 });
 
+test('buildEditorExtensions includes markdown input fallback only for WebKit platform', () => {
+  const fallback = { name: 'markdown-input-fallback' };
+
+  const webkitExtensions = buildEditorExtensions({
+    platform: 'webkit',
+    webKitSelectionGuard: () => [],
+    markdownInputFallback: () => fallback,
+  });
+  const browserExtensions = buildEditorExtensions({
+    platform: 'browser',
+    markdownInputFallback: () => fallback,
+  });
+
+  assert.equal(webkitExtensions.includes(fallback), true);
+  assert.equal(browserExtensions.includes(fallback), false);
+});
+
 test('buildEditorExtensions includes markdown keymap before default keymap', () => {
   const markdownKeymapExtension = { name: 'markdown-keymap' };
 

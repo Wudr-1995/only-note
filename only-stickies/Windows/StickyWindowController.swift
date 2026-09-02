@@ -12,6 +12,14 @@ final class StickyPanel: NSPanel {
             performClose(nil)
             return true
         }
+        if StickyWindowController.isIncreaseFontSizeShortcut(event) {
+            stickyController?.adjustFontSize(by: 1)
+            return true
+        }
+        if StickyWindowController.isDecreaseFontSizeShortcut(event) {
+            stickyController?.adjustFontSize(by: -1)
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -21,6 +29,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     let store: NoteStore
     weak var editor: MarkdownEditor?
     var onFrameChange: ((Frame) -> Void)?
+    private(set) var currentColor: NoteColor
+    private(set) var currentBody = ""
+    private(set) var lastLoadedBody = ""
 
     private var isSourceMode = false
     // When true, take first responder as soon as the WKWebView reports ready.
@@ -32,6 +43,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         self.noteID = note.id
         self.store = store
         self.focusOnReady = focusOnReady
+        self.currentColor = note.color
 
         // NSPanel (not NSWindow) — .nonactivatingPanel is a NSPanel style
         // mask, not NSWindow. AppKit warns if you put it on NSWindow and
@@ -69,6 +81,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         self.editor = editor
         self.editor?.delegate = self
         applyColor(note.color)
+        editor.setAssetsRootURL(store.assetsURL)
+        editor.setFontSize(SettingsStore.shared.defaultFontSize)
         editor.loadInitial()
 
         StickyContextMenu.install(on: window, controller: self)
@@ -100,11 +114,20 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func applyColor(_ color: NoteColor) {
+        currentColor = color
         let backgroundColor = NoteColorBridge.nsColor(for: color)
         window?.backgroundColor = backgroundColor
         window?.contentView?.wantsLayer = true
         window?.contentView?.layer?.backgroundColor = backgroundColor.cgColor
         editor?.setBackgroundColor(NoteColorBridge.cssColor(for: color))
+    }
+
+    // MARK: - Font size
+
+    func adjustFontSize(by delta: Double) {
+        let current = editor?.fontSize ?? SettingsStore.shared.defaultFontSize
+        SettingsStore.shared.defaultFontSize = current + delta
+        editor?.setFontSize(SettingsStore.shared.defaultFontSize)
     }
 
     // MARK: - Source mode toggle
@@ -115,6 +138,17 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     static func isCloseStickyShortcut(_ event: NSEvent) -> Bool {
         isCommandShortcut(event, charactersIgnoringModifiers: "w")
+    }
+
+    static func isIncreaseFontSizeShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard flags == .command || flags == [.command, .shift] else { return false }
+        return event.charactersIgnoringModifiers == "=" || event.characters == "+"
+    }
+
+    static func isDecreaseFontSizeShortcut(_ event: NSEvent) -> Bool {
+        isCommandShortcut(event, charactersIgnoringModifiers: "-")
     }
 
     private static func isCommandShortcut(
@@ -130,6 +164,56 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleSourceMode() {
         isSourceMode.toggle()
         editor?.setSourceMode(isSourceMode)
+    }
+
+    // MARK: - External content reconciliation
+
+    func applyLoadedBody(_ body: String) {
+        currentBody = body
+        lastLoadedBody = body
+        editor?.setContent(body)
+    }
+
+    func reconcileExternalBody(_ diskBody: String) -> StickyExternalChangeResult {
+        let decision = NoteConflictResolver.decide(
+            lastLoaded: lastLoadedBody,
+            current: currentBody,
+            disk: diskBody
+        )
+        switch decision {
+        case .acceptDisk:
+            applyLoadedBody(diskBody)
+            return .acceptedDisk
+        case .ignore:
+            if diskBody == currentBody {
+                lastLoadedBody = currentBody
+            }
+            return .synced
+        case .conflict:
+            return .conflict(current: currentBody, disk: diskBody)
+        }
+    }
+
+    @discardableResult
+    func resolveConflict(_ resolution: StickyConflictResolution, diskBody: String) throws -> Note? {
+        switch resolution {
+        case .keepMine:
+            try store.writeNote(id: noteID, body: currentBody)
+            lastLoadedBody = currentBody
+            return nil
+        case .useDiskVersion:
+            applyLoadedBody(diskBody)
+            return nil
+        case .saveCopy:
+            let db = try store.loadDatabase()
+            guard let note = db.notes[noteID.uuidString] else {
+                throw StickyConflictError.missingNote
+            }
+            let duplicate = try store.duplicateNote(from: note, body: diskBody)
+            try store.writeNote(id: noteID, body: currentBody)
+            lastLoadedBody = currentBody
+            return duplicate
+        }
     }
 
     // MARK: - Close behavior
@@ -195,6 +279,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
 extension StickyWindowController: MarkdownEditorDelegate {
     func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
+        currentBody = content
         do {
             try store.writeNote(id: noteID, body: content)
             var db = try store.loadDatabase()
@@ -224,7 +309,7 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
         do {
             let body = try store.readNote(id: noteID)
-            editor.setContent(body)
+            applyLoadedBody(body)
         } catch {
             NSLog("Failed to read note: \(error)")
         }
@@ -233,4 +318,55 @@ extension StickyWindowController: MarkdownEditorDelegate {
             editor.focus()
         }
     }
+
+    func editor(_ editor: MarkdownEditor, didReceiveDroppedFiles urls: [URL]) {
+        let markdowns = urls.compactMap { url -> String? in
+            do {
+                return try store.importImageAsset(for: noteID, from: url)
+            } catch {
+                NSLog("Failed to import dropped image asset: \(error)")
+                return nil
+            }
+        }
+        guard !markdowns.isEmpty else { return }
+        editor.insertMarkdown(markdowns.joined(separator: "\n"))
+    }
+
+    func editor(_ editor: MarkdownEditor, didReceivePastedImageAssets assets: [MarkdownEditorImageAsset]) {
+        let markdowns = assets.compactMap { asset -> String? in
+            do {
+                switch asset {
+                case .file(let url):
+                    return try store.importImageAsset(for: noteID, from: url)
+                case .data(let data, let preferredFileName):
+                    return try store.importImageAssetData(
+                        data,
+                        for: noteID,
+                        preferredFileName: preferredFileName
+                    )
+                }
+            } catch {
+                NSLog("Failed to import pasted image asset: \(error)")
+                return nil
+            }
+        }
+        guard !markdowns.isEmpty else { return }
+        editor.insertMarkdown(markdowns.joined(separator: "\n"))
+    }
+}
+
+enum StickyExternalChangeResult: Equatable {
+    case synced
+    case acceptedDisk
+    case conflict(current: String, disk: String)
+}
+
+enum StickyConflictResolution {
+    case keepMine
+    case useDiskVersion
+    case saveCopy
+}
+
+enum StickyConflictError: Error {
+    case missingNote
 }

@@ -24,6 +24,10 @@ struct OnboardingView: View {
 
             HStack {
                 Spacer()
+                Button("Use Default Location") {
+                    OnboardingActions.useDefaultLocation()
+                    done = true
+                }
                 Button("Get Started") {
                     SettingsStore.shared.hasOnboarded = true
                     done = true
@@ -49,5 +53,12 @@ struct OnboardingView: View {
             selectedFolder = url
             SettingsStore.shared.saveStorageBookmark(url)
         }
+    }
+}
+
+enum OnboardingActions {
+    static func useDefaultLocation(settings: SettingsStore = .shared) {
+        settings.clearStorageBookmark()
+        settings.hasOnboarded = true
     }
 }

@@ -22,3 +22,15 @@ window.__editorSetText = function(text) {
 window.__editorSetSourceMode = function(source) {
   window.__editorController?.setMode(source ? EDITOR_MODES.source : EDITOR_MODES.live);
 };
+
+window.__editorSetFontSize = function(size) {
+  window.__editorController?.setFontSize(size);
+};
+
+window.__editorSetAssetsRootURL = function(url) {
+  window.__editorAssetsRootURL = url;
+};
+
+window.__editorInsertMarkdown = function(markdown) {
+  window.__editorController?.insertMarkdown(markdown);
+};

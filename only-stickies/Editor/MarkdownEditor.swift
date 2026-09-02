@@ -5,6 +5,67 @@ import os.log
 protocol MarkdownEditorDelegate: AnyObject {
     func editor(_ editor: MarkdownEditor, didChangeContent content: String)
     func editorDidBecomeReady(_ editor: MarkdownEditor)
+    func editor(_ editor: MarkdownEditor, didReceiveDroppedFiles urls: [URL])
+    func editor(_ editor: MarkdownEditor, didReceivePastedImageAssets assets: [MarkdownEditorImageAsset])
+}
+
+enum MarkdownEditorImageAsset: Equatable {
+    case file(URL)
+    case data(Data, preferredFileName: String)
+}
+
+enum MarkdownEditorPasteboardReader {
+    static func imageAssets(from pasteboard: NSPasteboard) -> [MarkdownEditorImageAsset] {
+        let fileAssets = imageFileURLs(from: pasteboard).map(MarkdownEditorImageAsset.file)
+        if !fileAssets.isEmpty { return fileAssets }
+
+        if let pngData = pasteboard.data(forType: .png) {
+            return [.data(pngData, preferredFileName: "Pasted Image.png")]
+        }
+
+        if let tiffData = pasteboard.data(forType: .tiff),
+           let pngData = NSBitmapImageRep(data: tiffData)?
+                .representation(using: .png, properties: [:]) {
+            return [.data(pngData, preferredFileName: "Pasted Image.png")]
+        }
+
+        return []
+    }
+
+    private static func imageFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true
+        ]
+        let objects = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: options
+        ) ?? []
+        return objects.compactMap { object in
+            let url: URL?
+            if let value = object as? URL {
+                url = value
+            } else if let value = object as? NSURL {
+                url = value as URL
+            } else {
+                url = nil
+            }
+            guard let url,
+                  supportedImageExtensions.contains(url.pathExtension.lowercased()) else {
+                return nil
+            }
+            return url
+        }
+    }
+
+    private static let supportedImageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "heic"
+    ]
+}
+
+private struct PastedImageAssetPayload: Decodable {
+    let name: String
+    let mimeType: String
+    let dataURL: String
 }
 
 private let editorLogger = Logger(subsystem: "com.example.onlystickies",
@@ -21,10 +82,13 @@ final class MarkdownEditor: NSView {
 
     private var webView: WKWebView!
     private let messageBridge = MessageBridge()
+    private let assetSchemeHandler = AssetURLSchemeHandler()
     private var isSourceMode = false
     private var didLoad = false
     private var backgroundCSSColor = "transparent"
     private var contextMenu: NSMenu?
+    private(set) var fontSize: Double = 13.0
+    private var assetsRootURL: URL?
     // Last body pushed to the editor via setContent. Used to dedupe
     // identical calls (the file watcher can fire many events for one
     // save, and iCloud's `bird` re-touches the file after we write it
@@ -47,6 +111,7 @@ final class MarkdownEditor: NSView {
     private func setupWebView() {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.setURLSchemeHandler(assetSchemeHandler, forURLScheme: "only-stickies-asset")
 
         // The bridge is held strongly on `self`; we also pass it to the
         // user content controller, which is supposed to retain it too.
@@ -57,7 +122,10 @@ final class MarkdownEditor: NSView {
             self?.handleMessage(type: type, text: text)
         }
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        let droppingWebView = AssetDroppingWebView(frame: .zero, configuration: config)
+        droppingWebView.assetDropDelegate = self
+        droppingWebView.registerForDraggedTypes([.fileURL])
+        webView = droppingWebView
         webView.autoresizingMask = [.width, .height]
         addSubview(webView)
     }
@@ -134,10 +202,119 @@ final class MarkdownEditor: NSView {
         applyBackgroundColor()
     }
 
+    func setFontSize(_ size: Double) {
+        fontSize = size
+        applyFontSize()
+    }
+
+    func setAssetsRootURL(_ url: URL) {
+        assetsRootURL = url
+        assetSchemeHandler.assetsRootURL = url
+        applyAssetsRootURL()
+    }
+
+    func insertMarkdown(_ markdown: String) {
+        let json: String
+        do {
+            let data = try JSONSerialization.data(withJSONObject: markdown,
+                                                   options: [.fragmentsAllowed])
+            guard let str = String(data: data, encoding: .utf8) else {
+                editorLogger.error("Failed to decode JSON for insertMarkdown")
+                return
+            }
+            json = str
+        } catch {
+            editorLogger.error("Failed to JSON-encode insertMarkdown: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        webView.evaluateJavaScript("window.__editorInsertMarkdown?.(\(json))",
+                                   completionHandler: nil)
+    }
+
     func installContextMenu(_ menu: NSMenu) {
         contextMenu = menu
         self.menu = menu
         webView.menu = menu
+    }
+
+    static func openableURL(from text: String?) -> URL? {
+        guard
+            let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+            let url = URL(string: text),
+            let scheme = url.scheme?.lowercased(),
+            ["http", "https", "mailto"].contains(scheme)
+        else {
+            return nil
+        }
+        return url
+    }
+
+    static func pastedImageAsset(from text: String?) -> MarkdownEditorImageAsset? {
+        guard
+            let text,
+            let payloadData = text.data(using: .utf8),
+            let payload = try? JSONDecoder().decode(PastedImageAssetPayload.self, from: payloadData),
+            payload.mimeType.lowercased().hasPrefix("image/"),
+            let commaIndex = payload.dataURL.firstIndex(of: ",")
+        else {
+            return nil
+        }
+
+        let header = payload.dataURL[..<commaIndex].lowercased()
+        guard header.hasPrefix("data:image/"), header.contains(";base64") else {
+            return nil
+        }
+
+        let base64 = String(payload.dataURL[payload.dataURL.index(after: commaIndex)...])
+        guard let decodedData = Data(base64Encoded: base64),
+              let imageData = normalizedImageData(decodedData, mimeType: payload.mimeType) else {
+            return nil
+        }
+
+        return .data(imageData, preferredFileName: imageFileName(
+            payload.name,
+            mimeType: payload.mimeType
+        ))
+    }
+
+    private static func normalizedImageData(_ data: Data, mimeType: String) -> Data? {
+        if mimeType.lowercased() == "image/tiff" {
+            return NSBitmapImageRep(data: data)?
+                .representation(using: .png, properties: [:])
+        }
+        return data
+    }
+
+    private static func imageFileName(_ name: String, mimeType: String) -> String {
+        let fallbackStem = "Pasted Image"
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeName = URL(fileURLWithPath: trimmed.isEmpty ? fallbackStem : trimmed).lastPathComponent
+        let existingExtension = URL(fileURLWithPath: safeName).pathExtension
+        if !existingExtension.isEmpty {
+            return safeName
+        }
+
+        let ext = imageFileExtension(for: mimeType) ?? "png"
+        return "\(safeName).\(ext)"
+    }
+
+    private static func imageFileExtension(for mimeType: String) -> String? {
+        switch mimeType.lowercased() {
+        case "image/png":
+            return "png"
+        case "image/jpeg", "image/jpg":
+            return "jpg"
+        case "image/gif":
+            return "gif"
+        case "image/webp":
+            return "webp"
+        case "image/heic":
+            return "heic"
+        case "image/tiff":
+            return "png"
+        default:
+            return nil
+        }
     }
 
     func focus() {
@@ -157,6 +334,8 @@ final class MarkdownEditor: NSView {
         switch type {
         case "ready":
             applyBackgroundColor()
+            applyFontSize()
+            applyAssetsRootURL()
             delegate?.editorDidBecomeReady(self)
         case "change":
             if let text = text {
@@ -171,6 +350,18 @@ final class MarkdownEditor: NSView {
             editorLogger.error("JS error: \(text ?? "", privacy: .public)")
         case "contextMenu":
             showContextMenu(requestJSON: text)
+        case "openURL":
+            if let url = Self.openableURL(from: text) {
+                NSWorkspace.shared.open(url)
+            } else {
+                editorLogger.warning("Blocked unsupported link URL: \(text ?? "", privacy: .public)")
+            }
+        case "pasteImageAsset":
+            if let asset = Self.pastedImageAsset(from: text) {
+                delegate?.editor(self, didReceivePastedImageAssets: [asset])
+            } else {
+                editorLogger.warning("Ignored invalid pasted image asset payload")
+            }
         default:
             editorLogger.warning("Unknown editor message type: \(type, privacy: .public)")
         }
@@ -213,6 +404,33 @@ final class MarkdownEditor: NSView {
                                    completionHandler: nil)
     }
 
+    private func applyFontSize() {
+        guard didLoad else { return }
+        webView.evaluateJavaScript("window.__editorSetFontSize?.(\(fontSize))",
+                                   completionHandler: nil)
+    }
+
+    private func applyAssetsRootURL() {
+        guard didLoad, let assetsRootURL else { return }
+        assetSchemeHandler.assetsRootURL = assetsRootURL
+        let text = "only-stickies-asset://assets/"
+        let json: String
+        do {
+            let data = try JSONSerialization.data(withJSONObject: text,
+                                                   options: [.fragmentsAllowed])
+            guard let str = String(data: data, encoding: .utf8) else {
+                editorLogger.error("Failed to decode JSON for assets root")
+                return
+            }
+            json = str
+        } catch {
+            editorLogger.error("Failed to JSON-encode assets root: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        webView.evaluateJavaScript("window.__editorSetAssetsRootURL?.(\(json))",
+                                   completionHandler: nil)
+    }
+
     private func showContextMenu(requestJSON: String?) {
         guard let contextMenu else { return }
         let point = contextMenuPoint(from: requestJSON)
@@ -234,6 +452,118 @@ final class MarkdownEditor: NSView {
         let x: CGFloat
         let y: CGFloat
     }
+}
+
+extension MarkdownEditor: AssetDroppingWebViewDelegate {
+    fileprivate func webView(_ webView: AssetDroppingWebView, didDropFileURLs urls: [URL]) {
+        delegate?.editor(self, didReceiveDroppedFiles: urls)
+    }
+
+    fileprivate func webView(_ webView: AssetDroppingWebView, didPasteImageAssets assets: [MarkdownEditorImageAsset]) {
+        delegate?.editor(self, didReceivePastedImageAssets: assets)
+    }
+}
+
+fileprivate protocol AssetDroppingWebViewDelegate: AnyObject {
+    func webView(_ webView: AssetDroppingWebView, didDropFileURLs urls: [URL])
+    func webView(_ webView: AssetDroppingWebView, didPasteImageAssets assets: [MarkdownEditorImageAsset])
+}
+
+fileprivate final class AssetDroppingWebView: WKWebView {
+    weak var assetDropDelegate: AssetDroppingWebViewDelegate?
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        droppedFileURLs(from: sender).isEmpty ? [] : .copy
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        !droppedFileURLs(from: sender).isEmpty
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = droppedFileURLs(from: sender)
+        guard !urls.isEmpty else { return false }
+        assetDropDelegate?.webView(self, didDropFileURLs: urls)
+        return true
+    }
+
+    private func droppedFileURLs(from sender: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true
+        ]
+        let objects = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: options
+        ) ?? []
+        return objects.compactMap { object in
+            if let url = object as? URL { return url }
+            if let url = object as? NSURL { return url as URL }
+            return nil
+        }
+    }
+}
+
+private final class AssetURLSchemeHandler: NSObject, WKURLSchemeHandler {
+    var assetsRootURL: URL?
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard
+            let url = urlSchemeTask.request.url,
+            let fileURL = fileURL(for: url)
+        else {
+            urlSchemeTask.didFailWithError(AssetURLSchemeError.invalidURL)
+            return
+        }
+
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let response = URLResponse(
+                url: url,
+                mimeType: mimeType(for: fileURL.pathExtension),
+                expectedContentLength: data.count,
+                textEncodingName: nil
+            )
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+        } catch {
+            urlSchemeTask.didFailWithError(error)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+
+    private func fileURL(for url: URL) -> URL? {
+        guard let assetsRootURL else { return nil }
+        let components = url.pathComponents.filter { component in
+            component != "/" && component != "." && component != ".."
+        }
+        guard !components.isEmpty else { return nil }
+        return components.reduce(assetsRootURL) { partial, component in
+            partial.appendingPathComponent(component)
+        }
+    }
+
+    private func mimeType(for ext: String) -> String {
+        switch ext.lowercased() {
+        case "png":
+            return "image/png"
+        case "jpg", "jpeg":
+            return "image/jpeg"
+        case "gif":
+            return "image/gif"
+        case "webp":
+            return "image/webp"
+        case "heic":
+            return "image/heic"
+        default:
+            return "application/octet-stream"
+        }
+    }
+}
+
+private enum AssetURLSchemeError: Error {
+    case invalidURL
 }
 
 // WKScriptMessageHandler is its own class (not MarkdownEditor) so the

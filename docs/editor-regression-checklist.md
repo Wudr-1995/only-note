@@ -101,6 +101,16 @@ Expected:
 - Markdown live-preview styling remains readable on the selected color.
 - Changing color does not disturb focus, cursor position, or content.
 
+### Delete Sticky
+
+- Create a sticky with recognizable first-line text.
+- Right-click the sticky and choose `Delete`.
+- Confirm the destructive alert appears; click `Delete`.
+- Confirm the sticky disappears from the screen.
+- Confirm the note no longer appears under `File > Show Sticky`.
+- Confirm the note's `.md` file is no longer under the active storage `notes/` folder.
+- Confirm the deleted `.md` file is in Trash when the active storage volume supports Trash.
+
 ### Shortcut Matrix
 
 App-level shortcuts:
@@ -134,10 +144,42 @@ Settings:
 - Confirm Storage shows either `Default Location` or `Custom Location`.
 - Confirm the storage path truncates in the middle when the window is narrow.
 - Click `Reveal in Finder` and confirm Finder selects or opens the current storage folder.
-- Click `Change...`, choose a folder, and confirm Storage switches to `Custom Location`.
+- Click `Change...`, choose a folder, and confirm a dialog offers `Move Existing Stickies`, `Use This Folder Only`, and `Cancel`.
+- Choose `Use This Folder Only` and confirm Storage switches to `Custom Location` without moving old files.
+- Choose `Move Existing Stickies` with an empty folder and confirm `db.json`, `notes/`, and `assets/` are copied to the selected folder.
+- Choose `Move Existing Stickies` with a folder that already contains `db.json`, `notes/`, or `assets/`; confirm an error appears and Storage remains unchanged.
+- Restart the app and confirm stickies are loaded from the newly selected folder.
+- Click `Export Backup...`, choose a folder, and confirm a timestamped `only-stickies-backup-*` folder is created.
+- Confirm the backup folder contains `db.json` and `notes/`.
+- Export twice within the same minute and confirm the second export does not overwrite the first.
 - Click `Use Default` and confirm Storage returns to `~/Documents/only-stickies`.
 - Confirm `Use Default` is disabled while the default storage folder is active.
 - Move Default Font Size across the slider range and confirm it stays within 10...20 pt.
+
+External edit conflicts:
+
+- Create or open a sticky and type `original`.
+- Edit the same sticky in the app so the open editor contains `local`.
+- In Finder or Terminal, edit the corresponding `notes/<uuid>.md` file so it contains `external`.
+- Return to the app and wait for the file watcher.
+- Confirm an alert appears with `Keep Mine`, `Use Disk Version`, and `Save Copy`.
+- Choose `Keep Mine` and confirm the `.md` file contains `local`.
+- Repeat the conflict and choose `Use Disk Version`; confirm the sticky shows `external`.
+- Repeat the conflict and choose `Save Copy`; confirm a second sticky is created for the disk version while the original keeps the local text.
+
+First launch:
+
+- On a fresh profile, confirm the onboarding window appears.
+- Click `Use Default Location` and confirm the app starts with `~/Documents/only-stickies`.
+- On a fresh profile, click `Choose...`, select a custom folder, then click `Get Started`.
+- Confirm Settings shows `Custom Location` for the chosen folder.
+
+Release packaging:
+
+- Run `./make-dmg.sh` and confirm a `.dmg` is created under `dist/`.
+- Mount the `.dmg` and confirm it contains `only-stickies.app` and an `Applications` shortcut.
+- Drag the app to `Applications` and launch it.
+- Confirm the app icon, signing identity, and notarization status before external distribution.
 
 Markdown shortcuts:
 
@@ -206,6 +248,81 @@ Expected:
 - Code text remains visible and styled.
 - Editing inside the inline code does not freeze input.
 
+### Links
+
+Input:
+
+```markdown
+[OpenAI](https://openai.com)
+[Mail](mailto:name@example.com)
+```
+
+Steps:
+
+- Put the cursor on a different line.
+- `Cmd`-click the rendered link label.
+- Put the cursor inside the link line.
+- Toggle source/live mode with `Cmd+E`.
+
+Expected:
+
+- Inactive Markdown links hide `[`, `]`, `(`, URL, and `)` markers.
+- Inactive links show only the label with link styling.
+- `Cmd`-click opens `http`, `https`, and `mailto` links without adding an extra cursor.
+- Active link lines show raw Markdown so the URL remains editable.
+- Source mode always shows raw Markdown.
+
+### Footnotes
+
+Input:
+
+```markdown
+Text with a note[^1]
+
+[^1]: Footnote body
+```
+
+Steps:
+
+- Put the cursor on a different line.
+- Put the cursor inside the footnote reference line.
+- Put the cursor inside the footnote definition line.
+- Toggle source/live mode with `Cmd+E`.
+
+Expected:
+
+- Inactive footnote references hide `[^` and `]` and show the label as a small superscript.
+- Inactive footnote definitions hide `[^`, `]`, and `:` and keep the footnote body visible.
+- Active footnote lines show raw Markdown so the reference and definition remain editable.
+- Source mode always shows raw Markdown.
+
+### Images
+
+Input:
+
+```markdown
+![Alt](../assets/<note-id>/photo.png)
+```
+
+Steps:
+
+- Drag a `.png` or `.jpg` from Finder into the sticky editor.
+- Drag the same file again.
+- Copy a `.png` or `.jpg` from Finder and paste it into the sticky editor.
+- Copy a screenshot or bitmap image and paste it into the sticky editor.
+- Put the cursor inside the generated image Markdown line.
+- Toggle source/live mode with `Cmd+E`.
+
+Expected:
+
+- The image file is copied under `assets/<note-id>/`.
+- The note receives an inserted `![name](../assets/<note-id>/<file>)` Markdown image.
+- Pasted bitmap images are saved as `Pasted Image.png` with duplicate suffixes as needed.
+- Duplicate filenames are preserved by appending `-1`, `-2`, and so on.
+- Inactive image lines render as image previews.
+- Active image lines show raw Markdown so the path remains editable.
+- Source mode always shows raw Markdown.
+
 ### Fenced Code
 
 Input:
@@ -254,6 +371,30 @@ Expected:
 - Continued list marker after Enter is visible.
 - Empty list item Enter exits the list cleanly.
 - Cursor does not disappear or jump to the start.
+
+### Tables
+
+Input:
+
+```markdown
+| Name | Done |
+| --- | --- |
+| Task | yes |
+```
+
+Steps:
+
+- Put the cursor below the table.
+- Put the cursor inside the header, separator, and body rows.
+- Toggle source/live mode with `Cmd+E`.
+
+Expected:
+
+- Inactive table rows render with cell styling.
+- The separator row renders as a divider instead of raw `---` text.
+- When the cursor enters any table row, the whole table block shows raw Markdown for editing.
+- Source mode always shows raw Markdown.
+- Editing outside the table remains responsive.
 
 ### Markdown Shortcuts
 

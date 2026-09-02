@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { insertNewlineContinueMarkup, markdown } from '@codemirror/lang-markdown';
+import { markdownExtensions } from '../src/markdownExtensions.js';
 import {
   insertLink,
+  indentListItem,
+  continueListMarkup,
+  outdentListItem,
   toggleBold,
   toggleFencedCode,
   toggleHeading,
@@ -62,6 +67,32 @@ function runCommand(doc, selection, command) {
   };
 }
 
+function runCommandThenTypeAndContinue(doc, selection, command, text) {
+  installDom();
+  const view = new EditorView({
+    parent: document.getElementById('editor'),
+    state: EditorState.create({
+      doc,
+      selection: normalizeSelection(selection),
+      extensions: [markdown({ extensions: markdownExtensions })],
+    }),
+  });
+
+  assert.equal(command(view), true);
+  const range = view.state.selection.main;
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: text },
+    selection: { anchor: range.from + text.length },
+    userEvent: 'input',
+  });
+  assert.equal(continueListMarkup(view), true);
+
+  return {
+    doc: view.state.doc.toString(),
+    selection: view.state.selection.main,
+  };
+}
+
 test('toggleBold wraps and unwraps selected text', () => {
   assert.equal(runCommand('hello', { anchor: 0, head: 5 }, toggleBold).doc, '**hello**');
   assert.equal(runCommand('**hello**', { anchor: 2, head: 7 }, toggleBold).doc, 'hello');
@@ -105,6 +136,107 @@ test('toggleUnorderedList applies and removes bullet markers across selected lin
 test('toggleOrderedList applies and removes numbered markers across selected lines', () => {
   assert.equal(runCommand('a\nb', { anchor: 0, head: 3 }, toggleOrderedList).doc, '1. a\n2. b');
   assert.equal(runCommand('1. a\n2. b', { anchor: 0, head: 9 }, toggleOrderedList).doc, 'a\nb');
+});
+
+test('indentListItem indents bullet ordered and task list rows', () => {
+  assert.equal(runCommand('- a\n1. b\n- [ ] c', { anchor: 0, head: 15 }, indentListItem).doc, '  - a\n  a. b\n  - [ ] c');
+});
+
+test('indentListItem preserves cursor so typing continues inside the list item', () => {
+  const result = runCommand('- ', 2, indentListItem);
+
+  assert.equal(result.doc, '  - ');
+  assert.equal(result.selection.from, 4);
+  assert.equal(result.selection.to, 4);
+});
+
+test('indented bullet item continues markup after typing content', () => {
+  const result = runCommandThenTypeAndContinue('- ', 2, indentListItem, 'abc');
+
+  assert.equal(result.doc, '  - abc\n  - ');
+});
+
+test('indented task item continues task markup after typing content', () => {
+  const result = runCommandThenTypeAndContinue('- [ ] ', 6, indentListItem, 'abc');
+
+  assert.equal(result.doc, '  - [ ] abc\n  - [ ] ');
+});
+
+test('outdentListItem removes one nested list level', () => {
+  assert.equal(runCommand('  - a\n    - b\nplain', { anchor: 0, head: 12 }, outdentListItem).doc, '- a\n  - b\nplain');
+});
+
+test('ordered list items can be indented and outdented repeatedly', () => {
+  let result = runCommand('1. item', 7, indentListItem);
+  assert.equal(result.doc, '  a. item');
+
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+  assert.equal(result.doc, '    i. item');
+
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+  assert.equal(result.doc, '      1. item');
+
+  result = runCommand(result.doc, result.selection.from, outdentListItem);
+  assert.equal(result.doc, '    i. item');
+
+  result = runCommand(result.doc, result.selection.from, outdentListItem);
+  assert.equal(result.doc, '  a. item');
+
+  result = runCommand(result.doc, result.selection.from, outdentListItem);
+  assert.equal(result.doc, '1. item');
+});
+
+test('lettered and roman ordered list markers can be indented and outdented', () => {
+  assert.equal(runCommand('a. item', 7, indentListItem).doc, '  a. item');
+  assert.equal(runCommand('  i. item', 9, outdentListItem).doc, '1. item');
+});
+
+test('ordered list indentation normalizes tabs to two-space levels', () => {
+  assert.equal(runCommand('\ta. item', 8, indentListItem).doc, '    i. item');
+  assert.equal(runCommand('\t\ti. item', 9, outdentListItem).doc, '  a. item');
+});
+
+test('indentListItem normalizes empty tab-indented ordered rows without jumping levels', () => {
+  assert.equal(runCommand('\ta. ', 4, indentListItem).doc, '  a. ');
+});
+
+test('ordered list indentation continues past three levels', () => {
+  let result = runCommand('1. item', 7, indentListItem);
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+
+  assert.equal(result.doc, '        a. item');
+});
+
+test('continueListMarkup continues lettered and roman ordered lists', () => {
+  assert.equal(runCommand('  a. item', 9, continueListMarkup).doc, '  a. item\n  b. ');
+  assert.equal(runCommand('    i. item', 11, continueListMarkup).doc, '    i. item\n    ii. ');
+});
+
+test('continueListMarkup normalizes tab indentation in ordered outlines', () => {
+  assert.equal(runCommand('\ta. item', 8, continueListMarkup).doc, '\ta. item\n  b. ');
+  assert.equal(runCommand('\t\ti. item', 9, continueListMarkup).doc, '\t\ti. item\n    ii. ');
+});
+
+test('continueListMarkup continues empty ordered outline rows', () => {
+  assert.equal(runCommand('1. ', 3, continueListMarkup).doc, '1. \n2. ');
+  assert.equal(runCommand('  a. ', 5, continueListMarkup).doc, '  a. \n  b. ');
+});
+
+test('continueListMarkup continues ordered outline rows after indenting', () => {
+  let result = runCommand('1. item', 7, indentListItem);
+  result = runCommand(result.doc, result.selection.from, continueListMarkup);
+  assert.equal(result.doc, '  a. item\n  b. ');
+
+  result = runCommand('  a. item', 9, indentListItem);
+  result = runCommand(result.doc, result.selection.from, continueListMarkup);
+  assert.equal(result.doc, '    i. item\n    ii. ');
+});
+
+test('deep bullet and task list items can still be outdented', () => {
+  assert.equal(runCommand('      - item', 12, outdentListItem).doc, '    - item');
+  assert.equal(runCommand('      - [ ] item', 16, outdentListItem).doc, '    - [ ] item');
 });
 
 test('toggleFencedCode wraps and unwraps selected lines', () => {

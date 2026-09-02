@@ -1,5 +1,4 @@
 import { EditorState, Transaction } from '@codemirror/state';
-
 export function createWebKitSelectionGuard(host) {
   return EditorState.transactionFilter.of((tr) => {
     const userEvent = tr.annotation(Transaction.userEvent);

@@ -17,6 +17,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
     }()
 
     let store: NoteStore
+    var conflictResolutionProvider: ((StickyWindowController, String, String) -> StickyConflictResolution?)?
     private var controllers: [UUID: StickyWindowController] = [:]
     private var stickyOffsetIndex: Int = 0
     private var fileWatcher: FileWatcher?
@@ -274,15 +275,70 @@ final class WindowManager: NSObject, NSMenuDelegate {
         }
     }
 
-    private func refreshAllOpenNotes() {
+    func refreshAllOpenNotes() {
         for (id, controller) in controllers {
-            guard let editor = controller.editor else { continue }
+            guard controller.editor != nil else { continue }
             do {
                 let body = try store.readNote(id: id)
-                editor.setContent(body)
+                switch controller.reconcileExternalBody(body) {
+                case .synced, .acceptedDisk:
+                    break
+                case let .conflict(current, disk):
+                    resolveExternalConflict(
+                        for: controller,
+                        currentBody: current,
+                        diskBody: disk
+                    )
+                }
             } catch {
                 NSLog("Failed to refresh note: \(error)")
             }
         }
+    }
+
+    private func resolveExternalConflict(
+        for controller: StickyWindowController,
+        currentBody: String,
+        diskBody: String
+    ) {
+        let resolution = conflictResolutionProvider?(controller, currentBody, diskBody)
+            ?? askUserToResolveConflict(for: controller)
+        guard let resolution else { return }
+        do {
+            if let duplicate = try controller.resolveConflict(resolution, diskBody: diskBody) {
+                showDuplicate(duplicate)
+            }
+        } catch {
+            NSLog("Failed to resolve external note conflict: \(error)")
+        }
+    }
+
+    private func askUserToResolveConflict(for controller: StickyWindowController) -> StickyConflictResolution? {
+        let alert = NSAlert()
+        alert.messageText = "This sticky changed in two places"
+        alert.informativeText = "The open sticky and the file on disk both changed. Choose which version to keep."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Keep Mine")
+        alert.addButton(withTitle: "Use Disk Version")
+        alert.addButton(withTitle: "Save Copy")
+        controller.window?.makeKeyAndOrderFront(nil)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return .keepMine
+        case .alertSecondButtonReturn:
+            return .useDiskVersion
+        case .alertThirdButtonReturn:
+            return .saveCopy
+        default:
+            return nil
+        }
+    }
+
+    private func showDuplicate(_ note: Note) {
+        let controller = StickyWindowController(note: note, store: store)
+        wireCallbacks(controller, note: note)
+        controllers[note.id] = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
     }
 }

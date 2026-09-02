@@ -6,6 +6,7 @@ test('markdownKeymap exports expected markdown shortcut bindings', () => {
   const keys = markdownKeymap.map((binding) => binding.key).sort();
 
   assert.deepEqual(keys, [
+    'Enter',
     'Mod-Alt-1',
     'Mod-Alt-2',
     'Mod-Alt-3',
@@ -20,6 +21,7 @@ test('markdownKeymap exports expected markdown shortcut bindings', () => {
     'Mod-Shift-i',
     'Mod-Shift-k',
     'Mod-`',
+    'Tab',
   ].sort());
 });
 
@@ -27,4 +29,12 @@ test('markdownKeymap bindings all run commands', () => {
   for (const binding of markdownKeymap) {
     assert.equal(typeof binding.run, 'function');
   }
+});
+
+test('Tab binding handles Shift-Tab through CodeMirror shift command', () => {
+  const tab = markdownKeymap.find((binding) => binding.key === 'Tab');
+
+  assert.equal(typeof tab?.run, 'function');
+  assert.equal(typeof tab?.shift, 'function');
+  assert.equal(markdownKeymap.some((binding) => binding.key === 'Shift-Tab'), false);
 });

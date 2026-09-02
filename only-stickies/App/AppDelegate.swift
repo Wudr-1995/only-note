@@ -24,53 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let wm = WindowManager(store: store)
         self.windowManager = wm
 
-        // Build menu
-        let mainMenu = NSMenu()
-
-        // App menu
-        let appMenuItem = NSMenuItem()
-        mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu()
-        let settingsItem = NSMenuItem(
-            title: "Settings…",
-            action: #selector(openSettingsWindowFromMenu(_:)),
-            keyEquivalent: ","
-        )
-        settingsItem.target = self
-        appMenu.addItem(settingsItem)
-        appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
-                                   action: #selector(NSApplication.terminate(_:)),
-                                   keyEquivalent: "q"))
-        appMenuItem.submenu = appMenu
-
-        // File menu
-        let fileMenuItem = NSMenuItem()
-        mainMenu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "File")
-        let newItem = NSMenuItem(title: "New Sticky",
-                                 action: #selector(WindowManager.createNewStickyFromMenu),
-                                 keyEquivalent: "n")
-        fileMenu.addItem(newItem)
-        newItem.target = wm
-        let closeItem = NSMenuItem(title: "Close Sticky",
-                                   action: #selector(NSWindow.performClose(_:)),
-                                   keyEquivalent: "w")
-        fileMenu.addItem(closeItem)
-        let openStickyItem = NSMenuItem(title: "Open Sticky…",
-                                        action: #selector(WindowManager.openStickySearchFromMenu),
-                                        keyEquivalent: "o")
-        openStickyItem.keyEquivalentModifierMask = [.command, .shift]
-        openStickyItem.target = wm
-        fileMenu.addItem(openStickyItem)
-        let showStickyItem = NSMenuItem(title: "Show Sticky", action: nil, keyEquivalent: "")
-        let showStickyMenu = NSMenu(title: "Show Sticky")
-        showStickyMenu.delegate = wm
-        showStickyItem.submenu = showStickyMenu
-        fileMenu.addItem(showStickyItem)
-        fileMenuItem.submenu = fileMenu
-
-        NSApp.mainMenu = mainMenu
+        NSApp.mainMenu = Self.buildMainMenu(windowManager: wm, appDelegate: self)
 
         wm.restoreAllNotes()
 
@@ -100,6 +54,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         false   // keep app running when all windows close
     }
 
+    static func buildMainMenu(
+        windowManager wm: WindowManager,
+        appDelegate: AppDelegate? = nil
+    ) -> NSMenu {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(openSettingsWindowFromMenu(_:)),
+            keyEquivalent: ","
+        )
+        settingsItem.target = appDelegate
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
+                                   action: #selector(NSApplication.terminate(_:)),
+                                   keyEquivalent: "q"))
+        appMenuItem.submenu = appMenu
+
+        let fileMenuItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let newItem = NSMenuItem(title: "New Sticky",
+                                 action: #selector(WindowManager.createNewStickyFromMenu),
+                                 keyEquivalent: "n")
+        fileMenu.addItem(newItem)
+        newItem.target = wm
+        let closeItem = NSMenuItem(title: "Close Sticky",
+                                   action: #selector(NSWindow.performClose(_:)),
+                                   keyEquivalent: "w")
+        fileMenu.addItem(closeItem)
+        let openStickyItem = NSMenuItem(title: "Open Sticky…",
+                                        action: #selector(WindowManager.openStickySearchFromMenu),
+                                        keyEquivalent: "o")
+        openStickyItem.keyEquivalentModifierMask = [.command, .shift]
+        openStickyItem.target = wm
+        fileMenu.addItem(openStickyItem)
+        let showStickyItem = NSMenuItem(title: "Show Sticky", action: nil, keyEquivalent: "")
+        let showStickyMenu = NSMenu(title: "Show Sticky")
+        showStickyMenu.delegate = wm
+        showStickyItem.submenu = showStickyMenu
+        fileMenu.addItem(showStickyItem)
+        fileMenuItem.submenu = fileMenu
+
+        let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Undo",
+                                    action: Selector(("undo:")),
+                                    keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "Redo",
+                                    action: Selector(("redo:")),
+                                    keyEquivalent: "Z"))
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(NSMenuItem(title: "Cut",
+                                    action: #selector(NSText.cut(_:)),
+                                    keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy",
+                                    action: #selector(NSText.copy(_:)),
+                                    keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste",
+                                    action: #selector(NSText.paste(_:)),
+                                    keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(NSMenuItem(title: "Select All",
+                                    action: #selector(NSText.selectAll(_:)),
+                                    keyEquivalent: "a"))
+        editMenuItem.submenu = editMenu
+
+        return mainMenu
+    }
+
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         // Spotlight / "Open With" → route to existing window if any
         guard let wm = windowManager else { return false }
@@ -127,6 +156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         settingsWindow = window
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === settingsWindow {
+            sender.orderOut(nil)
+            return false
+        }
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {

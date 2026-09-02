@@ -7,7 +7,7 @@
 // Imported by editor.js and added to the EditorView extensions; the
 // matching .cm-* classes are styled in only-stickies/Editor/Resources/editor.css.
 
-import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
+import { EditorView, ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { createHostBridge } from './hostBridge.js';
@@ -25,6 +25,71 @@ class EmptyBlockquoteWidget extends WidgetType {
   ignoreEvent() {
     return true;
   }
+}
+
+class TaskCheckboxWidget extends WidgetType {
+  constructor(from, checked) {
+    super();
+    this.from = from;
+    this.checked = checked;
+  }
+
+  eq(other) {
+    return other.from === this.from && other.checked === this.checked;
+  }
+
+  toDOM(view) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = 'cm-task-checkbox';
+    element.setAttribute('aria-label', this.checked ? 'Mark task incomplete' : 'Mark task complete');
+    element.setAttribute('aria-checked', String(this.checked));
+    element.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const insert = this.checked ? '[ ]' : '[x]';
+      view.dispatch({
+        changes: { from: this.from, to: this.from + 3, insert },
+        selection: view.state.selection,
+        userEvent: 'input',
+      });
+    });
+    return element;
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+class ImagePreviewWidget extends WidgetType {
+  constructor(src, alt) {
+    super();
+    this.src = src;
+    this.alt = alt;
+  }
+
+  eq(other) {
+    return other.src === this.src && other.alt === this.alt;
+  }
+
+  toDOM() {
+    const element = document.createElement('img');
+    element.className = 'cm-image-preview';
+    element.src = this.src;
+    element.alt = this.alt;
+    return element;
+  }
+
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function isWholeLineNode(doc, node) {
+  const line = doc.lineAt(node.from);
+  const before = doc.sliceString(line.from, node.from);
+  const after = doc.sliceString(node.to, line.to);
+  return before.trim() === '' && after.trim() === '';
 }
 
 // Build a `from` -> class map for headings so we can decorate a line
@@ -177,6 +242,61 @@ function addCodeHighlights(doc, add, from, to, language) {
   }
 }
 
+function openableLinkURL(url) {
+  const text = (url || '').trim();
+  return /^(https?:\/\/|mailto:)/i.test(text) ? text : null;
+}
+
+function openMarkdownLinkOnCommandClick(host) {
+  return EditorView.domEventHandlers({
+    mousedown(event) {
+      if (!event.metaKey) return false;
+      const target = event.target;
+      const link = typeof target?.closest === 'function'
+        ? target.closest('.cm-link[data-url]')
+        : null;
+      const url = openableLinkURL(link?.getAttribute('data-url'));
+      if (!url) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      host.emit('openURL', { text: url });
+      return true;
+    },
+  });
+}
+
+function imageParts(doc, node) {
+  let firstMark = null;
+  let labelEndMark = null;
+  let url = null;
+  forEachChild(node, (child) => {
+    if (child.name === 'LinkMark') {
+      if (!firstMark) firstMark = child;
+      else if (!labelEndMark) labelEndMark = child;
+    } else if (child.name === 'URL') {
+      url = child;
+    }
+  });
+  if (!firstMark || !labelEndMark || !url) return null;
+  return {
+    alt: doc.sliceString(firstMark.to, labelEndMark.from),
+    src: doc.sliceString(url.from, url.to),
+  };
+}
+
+function imagePreviewURL(src) {
+  const text = (src || '').trim();
+  const assetsPrefix = '../assets/';
+  const root = globalThis.window?.__editorAssetsRootURL ?? globalThis.__editorAssetsRootURL;
+  if (!root || !text.startsWith(assetsPrefix)) return text;
+  const base = root.endsWith('/') ? root : `${root}/`;
+  const relativeAssetPath = text.slice(assetsPrefix.length)
+    .split('/')
+    .map((part) => encodeURIComponent(decodeURIComponent(part)))
+    .join('/');
+  return new URL(relativeAssetPath, base).toString();
+}
+
 // --- The walker ------------------------------------------------------------
 
 function reportError(host, context, err) {
@@ -323,6 +443,21 @@ function buildDecorations(view, host) {
         addHide(last.from, last.to);
       }
     }
+    // --- Strikethrough (`~~x~~`) -----------------------------------
+    else if (name === 'Strikethrough') {
+      const first = node.firstChild;
+      const last = node.lastChild;
+      if (first && first.name === 'StrikethroughMark') {
+        addHide(first.from, first.to);
+      }
+      const cr = contentRange(node);
+      if (cr) {
+        add(cr.from, cr.to, Decoration.mark({ class: 'cm-strikethrough' }));
+      }
+      if (last && last.name === 'StrikethroughMark' && last !== first) {
+        addHide(last.from, last.to);
+      }
+    }
     // --- Inline code (`` `x` ``) ------------------------------------
     else if (name === 'InlineCode') {
       const first = node.firstChild;
@@ -336,6 +471,58 @@ function buildDecorations(view, host) {
       }
       if (last && last.name === 'CodeMark' && last !== first) {
         addHide(last.from, last.to);
+      }
+    }
+    // --- Markdown image (`![alt](url)`) -----------------------------
+    else if (name === 'Image') {
+      skipChildren = true;
+      const image = imageParts(view.state.doc, node);
+      if (image && !isOnActiveLine(node.from)) {
+        const wholeLine = isWholeLineNode(view.state.doc, node);
+        const line = wholeLine ? view.state.doc.lineAt(node.from) : null;
+        if (wholeLine) {
+          add(line.from, line.from, Decoration.line({ class: 'cm-image-preview-line' }));
+        }
+        add(node.from, node.to, Decoration.replace({
+          widget: new ImagePreviewWidget(imagePreviewURL(image.src), image.alt),
+        }));
+      }
+    }
+    // --- Markdown link (`[label](url)`) -----------------------------
+    else if (name === 'Link') {
+      let firstMark = null;
+      let labelEndMark = null;
+      let destinationStartMark = null;
+      let url = null;
+      let lastMark = null;
+      forEachChild(node, (child) => {
+        if (child.name === 'LinkMark') {
+          if (!firstMark) firstMark = child;
+          else if (!labelEndMark) labelEndMark = child;
+          else if (!destinationStartMark) destinationStartMark = child;
+          lastMark = child;
+        } else if (child.name === 'URL') {
+          url = child;
+        }
+      });
+
+      const urlText = url ? openableLinkURL(view.state.doc.sliceString(url.from, url.to)) : null;
+      if (firstMark && labelEndMark && firstMark.to < labelEndMark.from) {
+        addHide(firstMark.from, firstMark.to);
+        add(firstMark.to, labelEndMark.from, Decoration.mark({
+          class: 'cm-link',
+          attributes: urlText ? { 'data-url': urlText } : {},
+        }));
+        addHide(labelEndMark.from, labelEndMark.to);
+      }
+      if (destinationStartMark) {
+        addHide(destinationStartMark.from, destinationStartMark.to);
+      }
+      if (url) {
+        addHide(url.from, url.to);
+      }
+      if (lastMark && lastMark !== labelEndMark && lastMark !== destinationStartMark) {
+        addHide(lastMark.from, lastMark.to);
       }
     }
     // --- Quote mark (`>`) ------------------------------------------
@@ -407,19 +594,29 @@ function buildDecorations(view, host) {
         }
       });
     }
+    // --- List item containing a task marker -------------------------
+    else if (name === 'ListItem') {
+      decorateListItem(view.state.doc, addHide, node);
+    }
+    // --- Task list (`- [ ] task`, `- [x] done`) ---------------------
+    else if (name === 'Task') {
+      skipChildren = true;
+      forEachChild(node, (child) => {
+        if (child.name !== 'TaskMarker') return;
+        const marker = view.state.doc.sliceString(child.from, child.to);
+        const checked = marker[1] === 'x' || marker[1] === 'X';
+        add(child.from, child.to, Decoration.replace({
+          widget: new TaskCheckboxWidget(child.from, checked),
+        }));
+      });
+    }
     // --- Bullet list (`-` / `*` / `+`) ------------------------------
     else if (name === 'BulletList') {
-      forEachChild(node, (listItem) => {
-        if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem);
-      });
+      // Handled per ListItem so decoration ranges stay in document order.
     }
     // --- Ordered list (`1.`, `2.`, ...) ------------------------------
     else if (name === 'OrderedList') {
-      forEachChild(node, (listItem) => {
-        if (listItem.name !== 'ListItem') return;
-        decorateListItem(listItem);
-      });
+      // Handled per ListItem so decoration ranges stay in document order.
     }
 
     // Recurse into children in document order. Pre-order traversal
@@ -467,8 +664,12 @@ function buildDecorations(view, host) {
 // pressing Enter, the generated `- ` / `2. ` is the main visible cue
 // that the user is still inside a list. Hiding it on inactive lines
 // also makes transient selection races look like the marker vanished.
-function decorateListItem(_listItem) {
-  // Intentionally no decorations.
+function decorateListItem(doc, addHide, listItem) {
+  const listMark = listItem.firstChild?.name === 'ListMark' ? listItem.firstChild : null;
+  const next = listMark?.nextSibling;
+  if (listMark && next?.name === 'Task') {
+    addHide(listMark.from, skipWhitespace(doc, listMark.to, next.from));
+  }
 }
 
 // --- The plugin ------------------------------------------------------------
@@ -486,30 +687,33 @@ function decorateListItem(_listItem) {
 // degradation — the worst case is some undecorated markdown, not a
 // frozen editor.
 export function markdownDecorations(host = createHostBridge()) {
-  return ViewPlugin.fromClass(
-    class {
-      constructor(view) {
-        this.decorations = buildDecorations(view, host);
-      }
-      update(update) {
-        // Rebuild on selection change too: the cursor-on-line rule
-        // means a mark that was hidden last frame should become raw
-        // the moment the cursor enters its line (and vice versa).
-        // Without `selectionSet`, the editor would still show the
-        // hidden mark until the next doc edit, which feels janky.
-        if (update.docChanged || update.viewportChanged || update.selectionSet) {
-          try {
-            this.decorations = buildDecorations(update.view, host);
-          } catch (err) {
-            // If we got here, the per-node try/catch didn't catch it
-            // (probably a failure in builder.finish() or
-            // syntaxTree()). Keep the previous decoration set; the
-            // per-node walker will catch most future failures.
-            reportError(host, 'update.buildDecorations', err);
+  return [
+    ViewPlugin.fromClass(
+      class {
+        constructor(view) {
+          this.decorations = buildDecorations(view, host);
+        }
+        update(update) {
+          // Rebuild on selection change too: the cursor-on-line rule
+          // means a mark that was hidden last frame should become raw
+          // the moment the cursor enters its line (and vice versa).
+          // Without `selectionSet`, the editor would still show the
+          // hidden mark until the next doc edit, which feels janky.
+          if (update.docChanged || update.viewportChanged || update.selectionSet) {
+            try {
+              this.decorations = buildDecorations(update.view, host);
+            } catch (err) {
+              // If we got here, the per-node try/catch didn't catch it
+              // (probably a failure in builder.finish() or
+              // syntaxTree()). Keep the previous decoration set; the
+              // per-node walker will catch most future failures.
+              reportError(host, 'update.buildDecorations', err);
+            }
           }
         }
-      }
-    },
-    { decorations: (v) => v.decorations },
-  );
+      },
+      { decorations: (v) => v.decorations },
+    ),
+    openMarkdownLinkOnCommandClick(host),
+  ];
 }

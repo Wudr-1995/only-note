@@ -81,6 +81,21 @@ final class WindowManagerTests: XCTestCase {
         XCTAssertEqual(menu.items.map(\.title), ["Beta", "Alpha"])
     }
 
+    func testCreateNewStickyUsesDefaultColor() throws {
+        let originalDefaultColor = SettingsStore.shared.defaultColor
+        SettingsStore.shared.defaultColor = .green
+        defer { SettingsStore.shared.defaultColor = originalDefaultColor }
+
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+
+        let db = try store.loadDatabase()
+        let note = try XCTUnwrap(db.notes[controller.noteID.uuidString])
+        XCTAssertEqual(note.color, .green)
+        XCTAssertEqual(controller.currentColor, .green)
+    }
+
     func testShowStickyMenuChecksOnlyVisibleStickies() throws {
         let manager = WindowManager(store: store)
         let visible = try XCTUnwrap(manager.createNewSticky())
@@ -132,5 +147,42 @@ final class WindowManagerTests: XCTestCase {
 
         XCTAssertEqual(first.window?.isVisible, false)
         XCTAssertEqual(second.window?.isVisible, true)
+    }
+
+    func testDeleteNoteRemovesFileDatabaseEntryAndPreventsReopen() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+        let noteURL = try store.noteURL(for: controller.noteID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: noteURL.path))
+
+        manager.deleteNote(id: controller.noteID)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: noteURL.path))
+        let db = try store.loadDatabase()
+        XCTAssertNil(db.notes[controller.noteID.uuidString])
+        XCTAssertFalse(manager.showSticky(id: controller.noteID))
+    }
+
+    func testExternalRefreshKeepsMineWhenConflictResolutionRequestsIt() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("original")
+        controller.editor(controller.editor!, didChangeContent: "local")
+        let noteURL = try store.noteURL(for: controller.noteID)
+        try Data("external".utf8).write(to: noteURL, options: .atomic)
+        var promptedConflict: (current: String, disk: String)?
+        manager.conflictResolutionProvider = { _, current, disk in
+            promptedConflict = (current, disk)
+            return .keepMine
+        }
+
+        manager.refreshAllOpenNotes()
+
+        XCTAssertEqual(promptedConflict?.current, "local")
+        XCTAssertEqual(promptedConflict?.disk, "external")
+        XCTAssertEqual(try store.readNote(id: controller.noteID), "local")
+        XCTAssertEqual(controller.lastLoadedBody, "local")
     }
 }

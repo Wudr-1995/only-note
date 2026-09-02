@@ -1,9 +1,13 @@
 import { EditorView, basicSetup } from 'codemirror';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
 import { defaultKeymap } from '@codemirror/commands';
 import { markdownDecorations } from './decorations.js';
+import { markdownFootnoteDecorations } from './footnoteDecorations.js';
+import { markdownTableDecorations } from './tableDecorations.js';
+import { markdownExtensions } from './markdownExtensions.js';
+import { createMarkdownInputFallback } from './markdownInputFallback.js';
 import { createHostBridge } from './hostBridge.js';
 import { normalizeEditorMode, shouldUseLivePreview } from './modes.js';
 import { createWebKitSelectionGuard } from './platformPatches/webkitSelectionPatch.js';
@@ -11,7 +15,53 @@ import { markdownKeymap } from './markdownKeymap.js';
 
 function livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host) {
   if (disableDecorations || !shouldUseLivePreview(mode)) return [];
-  return [livePreviewExtension(host)];
+  return [livePreviewExtension(host), markdownTableDecorations(), markdownFootnoteDecorations()];
+}
+
+function normalizeFontSize(size) {
+  const numeric = Number(size);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : 13;
+}
+
+function fontSizeExtension(size) {
+  const px = `${normalizeFontSize(size)}px`;
+  return EditorView.theme({
+    '&': { fontSize: px },
+    '.cm-content': { fontSize: px },
+    '.cm-cursorLayer': { fontSize: px, lineHeight: '1.5' },
+    '.cm-cursor': { fontSize: px, lineHeight: '1.5' },
+  });
+}
+
+function clipboardImageFiles(event) {
+  const items = Array.from(event.clipboardData?.items ?? []);
+  return items
+    .filter((item) => item.kind === 'file' && /^image\//i.test(item.type || ''))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+}
+
+function installImagePasteHandler(view, host) {
+  view.contentDOM.addEventListener('paste', (event) => {
+    const files = clipboardImageFiles(event);
+    if (files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    for (const file of files) {
+      const reader = new view.win.FileReader();
+      reader.addEventListener('load', () => {
+        host.emit('pasteImageAsset', {
+          text: JSON.stringify({
+            name: file.name || 'Pasted Image.png',
+            mimeType: file.type || 'image/png',
+            dataURL: String(reader.result || ''),
+          }),
+        });
+      });
+      reader.readAsDataURL(file);
+    }
+  }, { capture: true });
 }
 
 export function buildEditorExtensions(options = {}) {
@@ -21,16 +71,21 @@ export function buildEditorExtensions(options = {}) {
   const platform = options.platform ?? 'browser';
   const livePreviewExtension = options.livePreviewExtension ?? markdownDecorations;
   const webKitSelectionGuard = options.webKitSelectionGuard ?? createWebKitSelectionGuard;
+  const markdownInputFallback = options.markdownInputFallback ?? createMarkdownInputFallback;
   const modeCompartment = options.modeCompartment;
-  const markdownKeymapExtension = options.markdownKeymapExtension ?? keymap.of(markdownKeymap);
+  const fontSizeCompartment = options.fontSizeCompartment;
+  const fontSize = normalizeFontSize(options.fontSize);
+  const markdownKeymapExtension = options.markdownKeymapExtension
+    ?? Prec.high(keymap.of(markdownKeymap));
 
   const extensions = [
     basicSetup,
-    markdown(),
+    markdown({ extensions: markdownExtensions }),
   ];
 
   if (platform === 'webkit') {
     extensions.push(webKitSelectionGuard(host));
+    extensions.push(markdownInputFallback());
   }
 
   const previewExtensions = livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host);
@@ -38,6 +93,12 @@ export function buildEditorExtensions(options = {}) {
     extensions.push(modeCompartment.of(previewExtensions));
   } else {
     extensions.push(...previewExtensions);
+  }
+
+  if (fontSizeCompartment) {
+    extensions.push(fontSizeCompartment.of(fontSizeExtension(fontSize)));
+  } else {
+    extensions.push(fontSizeExtension(fontSize));
   }
 
   extensions.push(
@@ -56,7 +117,9 @@ export function buildEditorExtensions(options = {}) {
 export function createEditor(target, initialDoc = '', options = {}) {
   const host = options.host ?? createHostBridge();
   const modeCompartment = new Compartment();
+  const fontSizeCompartment = new Compartment();
   let currentMode = normalizeEditorMode(options.mode);
+  let currentFontSize = normalizeFontSize(options.fontSize);
   const disableDecorations = !!options.disableDecorations;
   const platform = options.platform ?? 'browser';
 
@@ -75,9 +138,20 @@ export function createEditor(target, initialDoc = '', options = {}) {
         disableDecorations,
         platform,
         modeCompartment,
+        fontSizeCompartment,
+        fontSize: currentFontSize,
       }),
     }),
   });
+
+  function applyFontSizeToDOM(size) {
+    const px = `${normalizeFontSize(size)}px`;
+    view.dom.style.fontSize = px;
+    view.contentDOM.style.fontSize = px;
+  }
+
+  applyFontSizeToDOM(currentFontSize);
+  installImagePasteHandler(view, host);
 
   const controller = {
     view,
@@ -97,6 +171,26 @@ export function createEditor(target, initialDoc = '', options = {}) {
         ),
       });
       host.emit('log', { text: `mode: ${currentMode}` });
+    },
+    setFontSize(size) {
+      currentFontSize = normalizeFontSize(size);
+      applyFontSizeToDOM(currentFontSize);
+      view.dispatch({
+        effects: fontSizeCompartment.reconfigure(fontSizeExtension(currentFontSize)),
+        selection: view.state.selection,
+      });
+      view.requestMeasure();
+      view.win.requestAnimationFrame(() => view.requestMeasure());
+    },
+    insertMarkdown(markdown) {
+      const text = String(markdown ?? '');
+      const range = view.state.selection.main;
+      view.dispatch({
+        changes: { from: range.from, to: range.to, insert: text },
+        selection: { anchor: range.from + text.length },
+        userEvent: 'input',
+      });
+      view.contentDOM.focus();
     },
     focus() {
       view.contentDOM.focus();
