@@ -3,13 +3,16 @@ import AppKit
 final class StickyPanel: NSPanel {
     weak var stickyController: StickyWindowController?
 
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if StickyWindowController.isSourceModeShortcut(event) {
             stickyController?.toggleSourceMode()
             return true
         }
         if StickyWindowController.isCloseStickyShortcut(event) {
-            performClose(nil)
+            stickyController?.closeSticky()
             return true
         }
         if StickyWindowController.isIncreaseFontSizeShortcut(event) {
@@ -50,6 +53,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private var expandedFrameBeforeCollapse: NSRect?
     private(set) var toolbarView: StickyToolbarView?
     private(set) var collapsedPreviewLabel: NSTextField?
+    private(set) var closeButton: NSButton?
+    private(set) var minimizeButton: NSButton?
     private(set) var pinButton: NSButton?
     private(set) var colorButton: NSButton?
     private(set) var fontButton: NSButton?
@@ -75,9 +80,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         // silently drops it, which broke our "show sticky without stealing
         // app focus" intent. The other flags (titled/closable/etc.) are
         // available on NSPanel.StyleMask too.
-        let style: NSWindow.StyleMask = [
-            .titled, .closable, .resizable, .miniaturizable, .nonactivatingPanel
-        ]
+        let style: NSWindow.StyleMask = [.closable, .miniaturizable, .resizable, .nonactivatingPanel]
         let rect = NSRect(origin: note.frame.origin, size: note.frame.size)
         let window = StickyPanel(
             contentRect: rect,
@@ -86,8 +89,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         window.title = ""
-        window.titlebarAppearsTransparent = true
-        window.styleMask.insert(.fullSizeContentView)
+        window.isOpaque = true
+        window.hasShadow = true
         window.isMovableByWindowBackground = true
         window.backgroundColor = NoteColorBridge.nsColor(for: note.color)
         window.level = note.pinned ? .floating : .normal
@@ -218,6 +221,18 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         toolbar.addSubview(previewLabel)
         self.collapsedPreviewLabel = previewLabel
 
+        let closeButton = makeTrafficButton(color: .systemRed, accessibilityLabel: "Close")
+        closeButton.target = self
+        closeButton.action = #selector(toolbarClose(_:))
+        toolbar.addSubview(closeButton)
+        self.closeButton = closeButton
+
+        let minimizeButton = makeTrafficButton(color: .systemYellow, accessibilityLabel: "Minimize")
+        minimizeButton.target = self
+        minimizeButton.action = #selector(toolbarMinimize(_:))
+        toolbar.addSubview(minimizeButton)
+        self.minimizeButton = minimizeButton
+
         let pinButton = makeToolbarButton(symbolName: "pin", accessibilityLabel: "Pin on Top")
         pinButton.target = self
         pinButton.action = #selector(toolbarTogglePin(_:))
@@ -256,6 +271,20 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         return button
     }
 
+    private func makeTrafficButton(color: NSColor, accessibilityLabel: String) -> NSButton {
+        let button = NSButton(frame: .zero)
+        button.isBordered = false
+        button.title = ""
+        button.toolTip = accessibilityLabel
+        button.setButtonType(.momentaryPushIn)
+        button.wantsLayer = true
+        button.layer?.backgroundColor = color.cgColor
+        button.layer?.cornerRadius = 6
+        button.layer?.borderWidth = 0.5
+        button.layer?.borderColor = color.withSystemEffect(.pressed).cgColor
+        return button
+    }
+
     private func layoutContent() {
         guard let contentView = window?.contentView else { return }
         contentView.wantsLayer = true
@@ -280,6 +309,11 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
         let buttonSize: CGFloat = 22
         let buttonY = (toolbarHeight - buttonSize) / 2
+        let trafficSize: CGFloat = 12
+        let trafficY = (toolbarHeight - trafficSize) / 2
+        closeButton?.frame = NSRect(x: 10, y: trafficY, width: trafficSize, height: trafficSize)
+        minimizeButton?.frame = NSRect(x: 30, y: trafficY, width: trafficSize, height: trafficSize)
+
         var trailingX = bounds.width - 8 - buttonSize
         for button in [moreButton, fontButton, colorButton, pinButton].compactMap({ $0 }) {
             button.frame = NSRect(x: trailingX, y: buttonY, width: buttonSize, height: buttonSize)
@@ -301,6 +335,14 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         collapsedPreviewLabel?.stringValue = collapsedPreviewText
         collapsedPreviewLabel?.backgroundColor = backgroundColor
         pinButton?.contentTintColor = isPinned ? .controlAccentColor : .secondaryLabelColor
+    }
+
+    @objc private func toolbarClose(_ sender: NSButton) {
+        closeSticky()
+    }
+
+    @objc private func toolbarMinimize(_ sender: NSButton) {
+        window?.miniaturize(nil)
     }
 
     @objc private func toolbarTogglePin(_ sender: NSButton) {
@@ -502,8 +544,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     // double-clicking the .md file; permanent deletion is via right-click
     // → Delete (which actually tears everything down).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
+        closeSticky()
         return false
+    }
+
+    func closeSticky() {
+        window?.orderOut(nil)
     }
 
     // MARK: - Context menu helpers
@@ -578,8 +624,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         layoutContent()
     }
 
-    private static let collapsedWindowHeight: CGFloat = 56
     private static let toolbarHeight: CGFloat = 28
+    private static let collapsedWindowHeight: CGFloat = toolbarHeight
 
     func revealInFinder() {
         let url = (try? store.noteURL(for: noteID)) ?? URL(fileURLWithPath: "/")

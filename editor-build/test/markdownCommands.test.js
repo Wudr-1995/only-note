@@ -219,9 +219,15 @@ test('continueListMarkup normalizes tab indentation in ordered outlines', () => 
   assert.equal(runCommand('\t\ti. item', 9, continueListMarkup).doc, '\t\ti. item\n    ii. ');
 });
 
-test('continueListMarkup continues empty ordered outline rows', () => {
-  assert.equal(runCommand('1. ', 3, continueListMarkup).doc, '1. \n2. ');
-  assert.equal(runCommand('  a. ', 5, continueListMarkup).doc, '  a. \n  b. ');
+test('continueListMarkup exits empty ordered outline rows', () => {
+  let result = runCommand('1. item', 7, continueListMarkup);
+  assert.equal(result.doc, '1. item\n2. ');
+
+  result = runCommand(result.doc, result.selection.from, continueListMarkup);
+  assert.equal(result.doc, '1. item\n');
+  assert.equal(result.selection.from, '1. item\n'.length);
+
+  assert.equal(runCommand('  a. ', 5, continueListMarkup).doc, '');
 });
 
 test('continueListMarkup continues ordered outline rows after indenting', () => {

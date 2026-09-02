@@ -203,6 +203,19 @@ final class WindowManager: NSObject, NSMenuDelegate {
         }
     }
 
+    func closeFrontmostSticky() {
+        if let controller = (NSApp.keyWindow as? StickyPanel)?.stickyController
+            ?? (NSApp.mainWindow as? StickyPanel)?.stickyController {
+            controller.closeSticky()
+            return
+        }
+
+        let frontmostController = NSApp.orderedWindows
+            .compactMap { ($0 as? StickyPanel)?.stickyController }
+            .first { $0.window?.isVisible == true }
+        frontmostController?.closeSticky()
+    }
+
     // MARK: - Delete
 
     func deleteNote(id: UUID) {

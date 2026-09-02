@@ -1,3 +1,4 @@
+import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 const ORDERED_LIST_LINE = /^(\s*)(\d+|[A-Za-z]+)([.)])(\s+)/;
@@ -57,6 +58,10 @@ function shouldPatchContinuation(state) {
 export function createMarkdownInputFallback() {
   return EditorView.updateListener.of((update) => {
     if (!update.docChanged) return;
+    const isNativeTyping = update.transactions.some((tr) => (
+      tr.annotation(Transaction.userEvent) === 'input.type'
+    ));
+    if (!isNativeTyping) return;
     const patch = shouldPatchContinuation(update.state);
     if (!patch) return;
     update.view.dispatch({

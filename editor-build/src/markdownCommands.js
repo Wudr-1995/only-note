@@ -260,6 +260,12 @@ export function continueListMarkup(view) {
 
   if (range.from - line.from < parsed.prefixLength) return false;
 
+  if (isEmptyListItem(line.text, parsed)) {
+    return dispatchChange(view, { from: line.from, to: line.to, insert: '' }, {
+      anchor: line.from,
+    });
+  }
+
   const indent = indentForDepth(indentDepth(parsed.indent));
   const marker = `${nextOrderedValue(parsed.orderedValue)}${parsed.punctuation}`;
   return dispatchChange(view, { from: range.from, insert: `\n${indent}${marker}${parsed.space}` }, {

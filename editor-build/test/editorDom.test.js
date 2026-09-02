@@ -396,6 +396,16 @@ test('editor keymap continues nested ordered outline rows', async () => {
   assert.equal(controller.view.state.doc.toString(), '    i. child\n    ii. ');
 });
 
+test('editor keymap exits ordered list after pressing enter on empty marker', async () => {
+  const controller = await createTestEditor('1. item');
+
+  assert.equal(await pressEditorKey(controller.view, 'Enter'), true);
+  assert.equal(controller.view.state.doc.toString(), '1. item\n2. ');
+
+  assert.equal(await pressEditorKey(controller.view, 'Enter'), true);
+  assert.equal(controller.view.state.doc.toString(), '1. item\n');
+});
+
 test('setFontSize reconfigures editor theme and refreshes cursor layer', async () => {
   installDom();
   const controller = createEditor(document.getElementById('editor'), 'hello', {

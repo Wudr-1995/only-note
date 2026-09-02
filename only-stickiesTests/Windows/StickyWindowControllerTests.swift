@@ -158,6 +158,19 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertFalse(StickyWindowController.isCloseStickyShortcut(event))
     }
 
+    func testCommandWUsesCustomCloseForBorderlessWindow() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        let panel = try XCTUnwrap(controller.window as? StickyPanel)
+        panel.orderFront(nil)
+
+        let event = try makeKeyEvent(characters: "w", keyCode: 13, modifierFlags: [.command])
+        XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        XCTAssertFalse(panel.isVisible)
+    }
+
     func testIncreaseFontSizeShortcutMatchesCommandEqual() throws {
         let event = try makeKeyEvent(characters: "=", keyCode: 24, modifierFlags: [.command])
 
@@ -225,7 +238,7 @@ final class StickyWindowControllerTests: XCTestCase {
         controller.toggleCollapsed()
 
         XCTAssertTrue(controller.isCollapsed)
-        XCTAssertLessThan(window.frame.height, expandedFrame.height)
+        XCTAssertEqual(window.frame.height, controller.toolbarView?.frame.height ?? 0, accuracy: 0.5)
         XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.collapsed, true)
 
         controller.toggleCollapsed()
@@ -244,10 +257,39 @@ final class StickyWindowControllerTests: XCTestCase {
 
         XCTAssertNotNil(controller.toolbarView)
         XCTAssertEqual(controller.toolbarView?.frame.height, 28)
+        XCTAssertEqual(controller.closeButton?.toolTip, "Close")
+        XCTAssertEqual(controller.minimizeButton?.toolTip, "Minimize")
         XCTAssertEqual(controller.pinButton?.toolTip, "Pin on Top")
         XCTAssertEqual(controller.colorButton?.toolTip, "Color")
         XCTAssertEqual(controller.fontButton?.toolTip, "Font")
         XCTAssertEqual(controller.moreButton?.toolTip, "More")
+    }
+
+    func testStickyWindowUsesBorderlessCustomChrome() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+
+        XCTAssertFalse(window.styleMask.contains(.titled))
+        XCTAssertTrue(window.styleMask.contains(.closable))
+        XCTAssertTrue(window.styleMask.contains(.miniaturizable))
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertEqual(window.contentView?.layer?.cornerRadius, 0)
+    }
+
+    func testBorderlessStickyPanelCanBecomeKeyForEditing() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let panel = try XCTUnwrap(controller.window as? StickyPanel)
+
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertTrue(panel.canBecomeMain)
     }
 
     func testCollapsedWindowHidesEditorAndShowsPreview() throws {

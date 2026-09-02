@@ -99,7 +99,7 @@ export function buildEditorExtensions(options = {}) {
   const fontSizeCompartment = options.fontSizeCompartment;
   const fontSize = normalizeFontSize(options.fontSize);
   const markdownKeymapExtension = options.markdownKeymapExtension
-    ?? Prec.high(keymap.of(markdownKeymap));
+    ?? Prec.highest(keymap.of(markdownKeymap));
 
   const extensions = [
     basicSetup,

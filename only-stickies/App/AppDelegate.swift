@@ -85,8 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fileMenu.addItem(newItem)
         newItem.target = wm
         let closeItem = NSMenuItem(title: "Close Sticky",
-                                   action: #selector(NSWindow.performClose(_:)),
+                                   action: #selector(closeStickyFromMenu(_:)),
                                    keyEquivalent: "w")
+        closeItem.target = appDelegate
         fileMenu.addItem(closeItem)
         let openStickyItem = NSMenuItem(title: "Open Sticky…",
                                         action: #selector(WindowManager.openStickySearchFromMenu),
@@ -156,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         settingsWindow = window
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func closeStickyFromMenu(_ sender: Any?) {
+        WindowManager.shared?.closeFrontmostSticky()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

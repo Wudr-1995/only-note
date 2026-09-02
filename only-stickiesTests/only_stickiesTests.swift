@@ -52,6 +52,21 @@ final class only_stickiesTests: XCTestCase {
         XCTAssertNil(selectAll.target)
     }
 
+    func testCloseStickyMenuRoutesThroughAppDelegate() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let windowManager = WindowManager(store: store)
+        let appDelegate = AppDelegate()
+
+        let menu = AppDelegate.buildMainMenu(windowManager: windowManager, appDelegate: appDelegate)
+        let fileMenu = try XCTUnwrap(menu.item(withTitle: "File")?.submenu)
+        let closeItem = try XCTUnwrap(fileMenu.item(withTitle: "Close Sticky"))
+
+        XCTAssertEqual(closeItem.keyEquivalent, "w")
+        XCTAssertEqual(closeItem.target as? AppDelegate, appDelegate)
+        XCTAssertEqual(closeItem.action, NSSelectorFromString("closeStickyFromMenu:"))
+    }
+
     func testEditorFontSizeVariableAlsoAppliesToCursorLayer() throws {
         let css = try String(contentsOfFile: editorResourcePath("editor.css"), encoding: .utf8)
 
