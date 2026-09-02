@@ -413,6 +413,16 @@ test('setFontSize reconfigures editor theme and refreshes cursor layer', async (
   assert.equal(document.querySelector('.cm-cursorLayer') !== null, true);
 });
 
+test('setFontFamily applies a stable editor font family', async () => {
+  const controller = await createTestEditor('text');
+
+  controller.setFontFamily('mono');
+
+  assert.match(document.documentElement.style.getPropertyValue('--sticky-font-family'), /SF Mono/);
+  assert.match(controller.view.dom.style.fontFamily, /SF Mono/);
+  assert.match(controller.view.contentDOM.style.fontFamily, /SF Mono/);
+});
+
 test('insertMarkdown inserts text at the current selection', async () => {
   const controller = await createTestEditor('hello world', 6);
 

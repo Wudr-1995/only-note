@@ -88,6 +88,7 @@ final class MarkdownEditor: NSView {
     private var backgroundCSSColor = "transparent"
     private var contextMenu: NSMenu?
     private(set) var fontSize: Double = 13.0
+    private(set) var fontFamily: NoteFontFamily = .sans
     private var assetsRootURL: URL?
     // Last body pushed to the editor via setContent. Used to dedupe
     // identical calls (the file watcher can fire many events for one
@@ -205,6 +206,11 @@ final class MarkdownEditor: NSView {
     func setFontSize(_ size: Double) {
         fontSize = size
         applyFontSize()
+    }
+
+    func setFontFamily(_ family: NoteFontFamily) {
+        fontFamily = family
+        applyFontFamily()
     }
 
     func setAssetsRootURL(_ url: URL) {
@@ -335,6 +341,7 @@ final class MarkdownEditor: NSView {
         case "ready":
             applyBackgroundColor()
             applyFontSize()
+            applyFontFamily()
             applyAssetsRootURL()
             delegate?.editorDidBecomeReady(self)
         case "change":
@@ -407,6 +414,25 @@ final class MarkdownEditor: NSView {
     private func applyFontSize() {
         guard didLoad else { return }
         webView.evaluateJavaScript("window.__editorSetFontSize?.(\(fontSize))",
+                                   completionHandler: nil)
+    }
+
+    private func applyFontFamily() {
+        guard didLoad else { return }
+        let json: String
+        do {
+            let data = try JSONSerialization.data(withJSONObject: fontFamily.rawValue,
+                                                   options: [.fragmentsAllowed])
+            guard let str = String(data: data, encoding: .utf8) else {
+                editorLogger.error("Failed to decode JSON for font family")
+                return
+            }
+            json = str
+        } catch {
+            editorLogger.error("Failed to JSON-encode font family: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        webView.evaluateJavaScript("window.__editorSetFontFamily?.(\(json))",
                                    completionHandler: nil)
     }
 

@@ -27,6 +27,10 @@ window.__editorSetFontSize = function(size) {
   window.__editorController?.setFontSize(size);
 };
 
+window.__editorSetFontFamily = function(family) {
+  window.__editorController?.setFontFamily(family);
+};
+
 window.__editorSetAssetsRootURL = function(url) {
   window.__editorAssetsRootURL = url;
 };

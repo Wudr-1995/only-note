@@ -72,7 +72,7 @@ enum StickyContextMenu {
         }
     }
 
-    private static func swatchImage(for color: NoteColor) -> NSImage {
+    static func swatchImage(for color: NoteColor) -> NSImage {
         let size = NSSize(width: 14, height: 14)
         let image = NSImage(size: size)
         image.lockFocus()

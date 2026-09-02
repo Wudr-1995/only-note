@@ -1,6 +1,7 @@
 html {
   --sticky-background: transparent;
   --sticky-font-size: 13px;
+  --sticky-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
 }
 
 html, body {
@@ -9,7 +10,7 @@ html, body {
   height: 100%;
   background: var(--sticky-background);
   color: -apple-system-label;
-  font: var(--sticky-font-size) -apple-system;
+  font: var(--sticky-font-size) var(--sticky-font-family);
 }
 
 .sticky-editor {
@@ -27,7 +28,7 @@ html, body {
 }
 
 .sticky-editor .cm-content {
-  font-family: -apple-system;
+  font-family: var(--sticky-font-family);
   font-size: var(--sticky-font-size);
   background: transparent;
   outline: none;

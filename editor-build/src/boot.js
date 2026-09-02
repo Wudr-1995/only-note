@@ -33,6 +33,29 @@ function fontSizeExtension(size) {
   });
 }
 
+function normalizeFontFamily(family) {
+  const value = String(family ?? 'sans');
+  return ['sans', 'serif', 'handwriting', 'mono', 'rounded'].includes(value)
+    ? value
+    : 'sans';
+}
+
+function fontFamilyCSS(family) {
+  switch (normalizeFontFamily(family)) {
+    case 'serif':
+      return '"Noto Serif SC", "Songti SC", "Source Han Serif SC", SimSun, serif';
+    case 'handwriting':
+      return '"Caveat", "Kaiti SC", STKaiti, cursive, sans-serif';
+    case 'mono':
+      return 'ui-monospace, "SF Mono", Menlo, Consolas, Monaco, monospace';
+    case 'rounded':
+      return '"M PLUS Rounded 1c", "PingFang SC", -apple-system, sans-serif';
+    case 'sans':
+    default:
+      return '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif';
+  }
+}
+
 function clipboardImageFiles(event) {
   const items = Array.from(event.clipboardData?.items ?? []);
   return items
@@ -120,6 +143,7 @@ export function createEditor(target, initialDoc = '', options = {}) {
   const fontSizeCompartment = new Compartment();
   let currentMode = normalizeEditorMode(options.mode);
   let currentFontSize = normalizeFontSize(options.fontSize);
+  let currentFontFamily = normalizeFontFamily(options.fontFamily);
   const disableDecorations = !!options.disableDecorations;
   const platform = options.platform ?? 'browser';
 
@@ -150,7 +174,15 @@ export function createEditor(target, initialDoc = '', options = {}) {
     view.contentDOM.style.fontSize = px;
   }
 
+  function applyFontFamilyToDOM(family) {
+    const css = fontFamilyCSS(family);
+    document.documentElement.style.setProperty('--sticky-font-family', css);
+    view.dom.style.fontFamily = css;
+    view.contentDOM.style.fontFamily = css;
+  }
+
   applyFontSizeToDOM(currentFontSize);
+  applyFontFamilyToDOM(currentFontFamily);
   installImagePasteHandler(view, host);
 
   const controller = {
@@ -179,6 +211,12 @@ export function createEditor(target, initialDoc = '', options = {}) {
         effects: fontSizeCompartment.reconfigure(fontSizeExtension(currentFontSize)),
         selection: view.state.selection,
       });
+      view.requestMeasure();
+      view.win.requestAnimationFrame(() => view.requestMeasure());
+    },
+    setFontFamily(family) {
+      currentFontFamily = normalizeFontFamily(family);
+      applyFontFamilyToDOM(currentFontFamily);
       view.requestMeasure();
       view.win.requestAnimationFrame(() => view.requestMeasure());
     },

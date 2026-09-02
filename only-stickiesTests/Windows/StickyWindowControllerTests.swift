@@ -212,6 +212,101 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertEqual(SettingsStore.shared.defaultFontSize, 13)
     }
 
+    func testToggleCollapsedShrinksAndRestoresWindowHeight() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+        let expandedFrame = window.frame
+
+        controller.toggleCollapsed()
+
+        XCTAssertTrue(controller.isCollapsed)
+        XCTAssertLessThan(window.frame.height, expandedFrame.height)
+        XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.collapsed, true)
+
+        controller.toggleCollapsed()
+
+        XCTAssertFalse(controller.isCollapsed)
+        XCTAssertEqual(window.frame.height, expandedFrame.height, accuracy: 0.5)
+        XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.collapsed, false)
+    }
+
+    func testToolbarExistsWithBuiltInControls() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        XCTAssertNotNil(controller.toolbarView)
+        XCTAssertEqual(controller.toolbarView?.frame.height, 28)
+        XCTAssertEqual(controller.pinButton?.toolTip, "Pin on Top")
+        XCTAssertEqual(controller.colorButton?.toolTip, "Color")
+        XCTAssertEqual(controller.fontButton?.toolTip, "Font")
+        XCTAssertEqual(controller.moreButton?.toolTip, "More")
+    }
+
+    func testCollapsedWindowHidesEditorAndShowsPreview() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.applyLoadedBody("# Folded title\nbody")
+        controller.toggleCollapsed()
+
+        XCTAssertEqual(controller.editor?.isHidden, true)
+        XCTAssertEqual(controller.collapsedPreviewLabel?.isHidden, false)
+        XCTAssertEqual(controller.collapsedPreviewLabel?.stringValue, "Folded title")
+    }
+
+    func testCollapsedPreviewUsesFirstNonBlankLine() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.applyLoadedBody("\n# Title\nbody")
+
+        XCTAssertEqual(controller.collapsedPreviewText, "Title")
+    }
+
+    func testSetFontFamilyPersistsAndAppliesToEditor() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.setFontFamily(.mono)
+
+        XCTAssertEqual(controller.currentFontFamily, .mono)
+        XCTAssertEqual(controller.editor?.fontFamily, .mono)
+        XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.fontFamily, .mono)
+    }
+
+    func testTogglePinPersistsAndUpdatesWindowLevel() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.togglePin()
+
+        XCTAssertTrue(controller.isPinned)
+        XCTAssertEqual(controller.window?.level, .floating)
+        XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.pinned, true)
+    }
+
     func testReconcileExternalBodyAcceptsDiskWhenEditorHasNoLocalDivergence() throws {
         let storage = try TestStorage()
         let store = try NoteStore(rootURL: storage.url)
