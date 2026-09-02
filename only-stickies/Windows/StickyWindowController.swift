@@ -39,6 +39,93 @@ final class StickyToolbarView: NSView {
     }
 }
 
+final class StickyTrafficButton: NSButton {
+    private let baseColor: NSColor
+    var isHovered = false {
+        didSet { updateAppearance() }
+    }
+    var isPressed = false {
+        didSet { updateAppearance() }
+    }
+
+    init(color: NSColor, accessibilityLabel: String) {
+        self.baseColor = color
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        toolTip = accessibilityLabel
+        setButtonType(.momentaryPushIn)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.borderWidth = 0.5
+        updateAppearance()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        super.mouseDown(with: event)
+        isPressed = false
+    }
+
+    private func updateAppearance() {
+        let color: NSColor
+        if isPressed {
+            color = baseColor.withSystemEffect(.pressed)
+        } else if isHovered {
+            color = baseColor.withSystemEffect(.rollover)
+        } else {
+            color = baseColor
+        }
+        layer?.backgroundColor = color.cgColor
+        layer?.borderColor = baseColor.withSystemEffect(.pressed).cgColor
+    }
+}
+
+final class StickyResizeIndicatorView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.secondaryLabelColor.withAlphaComponent(0.45).setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 3
+        path.lineCapStyle = .round
+
+        path.move(to: NSPoint(x: bounds.maxX - 13, y: bounds.minY + 5))
+        path.line(to: NSPoint(x: bounds.maxX - 5, y: bounds.minY + 13))
+        path.move(to: NSPoint(x: bounds.maxX - 8, y: bounds.minY + 5))
+        path.line(to: NSPoint(x: bounds.maxX - 5, y: bounds.minY + 8))
+        path.stroke()
+    }
+}
+
 final class StickyWindowController: NSWindowController, NSWindowDelegate {
     let noteID: UUID
     let store: NoteStore
@@ -59,6 +146,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private(set) var colorButton: NSButton?
     private(set) var fontButton: NSButton?
     private(set) var moreButton: NSButton?
+    private(set) var resizeIndicatorView: StickyResizeIndicatorView?
 
     private var isSourceMode = false
     // When true, take first responder as soon as the WKWebView reports ready.
@@ -106,9 +194,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         let editor = MarkdownEditor()
         editor.autoresizingMask = []
         let toolbar = makeToolbar()
+        let resizeIndicator = StickyResizeIndicatorView(frame: .zero)
         window.contentView!.addSubview(editor)
         window.contentView!.addSubview(toolbar)
+        window.contentView!.addSubview(resizeIndicator)
         self.toolbarView = toolbar
+        self.resizeIndicatorView = resizeIndicator
         self.editor = editor
         self.editor?.delegate = self
         applyColor(note.color)
@@ -272,17 +363,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func makeTrafficButton(color: NSColor, accessibilityLabel: String) -> NSButton {
-        let button = NSButton(frame: .zero)
-        button.isBordered = false
-        button.title = ""
-        button.toolTip = accessibilityLabel
-        button.setButtonType(.momentaryPushIn)
-        button.wantsLayer = true
-        button.layer?.backgroundColor = color.cgColor
-        button.layer?.cornerRadius = 6
-        button.layer?.borderWidth = 0.5
-        button.layer?.borderColor = color.withSystemEffect(.pressed).cgColor
-        return button
+        StickyTrafficButton(color: color, accessibilityLabel: accessibilityLabel)
     }
 
     private func layoutContent() {
@@ -306,6 +387,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             height: isCollapsed ? 0 : max(0, bounds.height - toolbarHeight)
         )
         editor?.isHidden = isCollapsed
+        resizeIndicatorView?.isHidden = isCollapsed
 
         let buttonSize: CGFloat = 22
         let buttonY = (toolbarHeight - buttonSize) / 2
@@ -324,6 +406,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             y: 4,
             width: max(0, trailingX - 88),
             height: toolbarHeight - 8
+        )
+        resizeIndicatorView?.frame = NSRect(
+            x: bounds.maxX - 18,
+            y: bounds.minY,
+            width: 18,
+            height: 18
         )
         updateToolbarState()
     }

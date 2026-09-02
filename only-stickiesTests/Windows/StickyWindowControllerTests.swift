@@ -265,6 +265,39 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.moreButton?.toolTip, "More")
     }
 
+    func testTrafficButtonsExposeHoverAndPressedFeedback() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let closeButton = try XCTUnwrap(controller.closeButton as? StickyTrafficButton)
+
+        let normalColor = closeButton.layer?.backgroundColor
+        closeButton.isHovered = true
+        let hoverColor = closeButton.layer?.backgroundColor
+        closeButton.isPressed = true
+        let pressedColor = closeButton.layer?.backgroundColor
+
+        XCTAssertNotEqual(normalColor, hoverColor)
+        XCTAssertNotEqual(hoverColor, pressedColor)
+    }
+
+    func testResizeIndicatorSitsInBottomTrailingCorner() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+        let indicator = try XCTUnwrap(controller.resizeIndicatorView)
+
+        XCTAssertEqual(indicator.frame.width, 18)
+        XCTAssertEqual(indicator.frame.height, 18)
+        XCTAssertEqual(indicator.frame.maxX, window.contentView?.bounds.maxX ?? 0, accuracy: 0.5)
+        XCTAssertEqual(indicator.frame.minY, window.contentView?.bounds.minY ?? 0, accuracy: 0.5)
+    }
+
     func testStickyWindowUsesBorderlessCustomChrome() throws {
         let storage = try TestStorage()
         let store = try NoteStore(rootURL: storage.url)
