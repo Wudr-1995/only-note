@@ -87,3 +87,50 @@ git diff --check
 ## Concerns
 
 - No remaining concerns for the reviewed findings. The unrelated untracked plan file remains outside this fix.
+
+# Round 2 Fix Report
+
+Status: Success
+
+## Changes
+
+- Replaced `app-icon-source-1024.png` with a deterministic Swift/AppKit/CoreGraphics raster drawing.
+- The artwork uses a near-zero-radius rectangular note body, narrow top bar, pale yellow paper, deterministic subtle texture, faint horizontal content strokes, and restrained shadow.
+- Regenerated all ten AppIcon production PNGs from the new source.
+
+## Exact commands run
+
+```bash
+sed -n '1,260p' /Users/wudiru/.agents/skills/brainstorming/SKILL.md
+sips -g pixelWidth -g pixelHeight /Users/wudiru/.codex/generated_images/019ec504-adc6-7903-9afa-1d97c6e94b39/call_UfBPqHQQK9FZIbQoPym0OcYs.png
+mkdir -p /private/tmp/only-stickies-swift-module-cache
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift -module-cache-path /private/tmp/only-stickies-swift-module-cache /private/tmp/only_stickies_icon_round2.swift only-stickies/Assets.xcassets/app-icon-source-1024.png
+sips -z 16 16 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_16x16.png
+sips -z 32 32 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_16x16@2x.png
+sips -z 32 32 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_32x32.png
+sips -z 64 64 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_32x32@2x.png
+sips -z 128 128 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_128x128.png
+sips -z 256 256 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png
+sips -z 256 256 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_256x256.png
+sips -z 512 512 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png
+sips -z 512 512 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_512x512.png
+sips -z 1024 1024 only-stickies/Assets.xcassets/app-icon-source-1024.png --out only-stickies/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png
+python3 -c 'import json; json.load(open("only-stickies/Assets.xcassets/Contents.json")); json.load(open("only-stickies/Assets.xcassets/AppIcon.appiconset/Contents.json")); print("JSON metadata: valid")'
+sips -g pixelWidth -g pixelHeight only-stickies/Assets.xcassets/app-icon-source-1024.png
+for file in only-stickies/Assets.xcassets/AppIcon.appiconset/*.png; do printf '%s: ' "$(basename "$file")"; sips -g pixelWidth -g pixelHeight "$file" | awk '/pixelWidth|pixelHeight/ { print $2 }' | paste -sd 'x' -; done
+find only-stickies/Assets.xcassets/AppIcon.appiconset -maxdepth 1 -type f | sort
+git diff --check
+```
+
+## Verification output summary
+
+- The deterministic generator completed with the matching Xcode Swift toolchain.
+- JSON metadata is valid.
+- The source is exactly 1024x1024.
+- The ten production PNGs are exactly 16x16, 32x32, 32x32, 64x64, 128x128, 256x256, 256x256, 512x512, 512x512, and 1024x1024 as named.
+- `AppIcon.appiconset` contains only `Contents.json` and the ten production PNGs.
+- `git diff --check` passed.
+
+## Concerns
+
+- No remaining concerns for the scoped geometry finding. The unrelated untracked plan file remains outside this fix.
