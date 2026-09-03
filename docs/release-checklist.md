@@ -28,6 +28,22 @@ Expected output:
 - The script verifies the app bundle with `codesign --verify`.
 - The script runs `spctl --assess` as a warning-only check for unsigned/local builds.
 
+## App Icon
+
+The icon source and macOS icon set are committed under `only-stickies/Assets.xcassets`.
+
+Regenerate the icon after visual tweaks:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./scripts/generate-app-icon.swift
+```
+
+Expected output:
+
+- `only-stickies/Assets.xcassets/app-icon-source-1024.png` is 1024x1024.
+- `only-stickies/Assets.xcassets/AppIcon.appiconset` contains ten production PNGs and `Contents.json`.
+- Release builds compile `AppIcon.icns` and `Assets.car` into the app bundle.
+
 ## Developer ID Release
 
 Before distributing outside your machine, set a real bundle identifier and team:
