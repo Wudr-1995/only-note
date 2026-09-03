@@ -11,6 +11,7 @@
 		041B9DD01B4C5131527B8C20 /* WindowManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */; };
 		04C817468AC978CE75F3987D /* NoteColorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE961073C4039933FADFEDC /* NoteColorBridge.swift */; };
 		0737DF04BE77E4E0073705E5 /* NoteStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */; };
+		0BD2D058A628630FE58D2A18 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB4F53BAB983D7FEF54817E2 /* Assets.xcassets */; };
 		0C59504C1D3A0D483461DE36 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7A9C29102843AC048C952F /* WindowManager.swift */; };
 		135F75E2886C94B493E5FA6D /* codemirror.bundle.js.map in Resources */ = {isa = PBXBuildFile; fileRef = 6D66A3F59884DC7BE0CF3877 /* codemirror.bundle.js.map */; };
 		192B5805EC15DF8CF832878F /* ScreenHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 582CB4DCDEDF3AD7F6BEE40C /* ScreenHelper.swift */; };
@@ -104,6 +105,7 @@
 		A51E28D2CE0CCFB506D996C1 /* NoteConflictResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteConflictResolver.swift; sourceTree = "<group>"; };
 		A9E6617F355A63374D08269F /* only_stickiesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = only_stickiesApp.swift; sourceTree = "<group>"; };
 		B2932EE74A936FD1BAD3D34A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		CB4F53BAB983D7FEF54817E2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteStoreTests.swift; sourceTree = "<group>"; };
 		DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
 		DBEB32A50E2F2FC916E24E2D /* StickySearchIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickySearchIndexTests.swift; sourceTree = "<group>"; };
@@ -213,6 +215,7 @@
 		AF4797F38BB437726E1DEA20 /* only-stickies */ = {
 			isa = PBXGroup;
 			children = (
+				CB4F53BAB983D7FEF54817E2 /* Assets.xcassets */,
 				4621E3F0AE99C5DD86CC3BE7 /* App */,
 				543CAEA51D585E9905454360 /* Editor */,
 				68F866BF7921AFE3EC4E2869 /* Models */,
@@ -417,6 +420,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0BD2D058A628630FE58D2A18 /* Assets.xcassets in Resources */,
 				C76A29D914F8E81FA106D64D /* codemirror.bundle.js in Resources */,
 				135F75E2886C94B493E5FA6D /* codemirror.bundle.js.map in Resources */,
 				ECBC38DDC88D5BD0588726B2 /* editor.css in Resources */,
