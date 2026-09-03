@@ -209,6 +209,33 @@ test('ordered list indentation continues past three levels', () => {
   assert.equal(result.doc, '        a. item');
 });
 
+test('indentListItem renumbers outer ordered siblings after making a nested item', () => {
+  let result = runCommand('1. sadas\n2. dasda\n3. dasdas', 8, continueListMarkup);
+  result = runCommand(result.doc, result.selection.from, indentListItem);
+
+  assert.equal(result.doc, '1. sadas\n  a. \n2. dasda\n3. dasdas');
+});
+
+test('indentListItem renumbers once when indenting multiple selected ordered rows', () => {
+  const doc = '1. sadas\n2. dsada\n3. dasd\n4. dasdas';
+  const result = runCommand(doc, { anchor: 17, head: 24 }, indentListItem);
+
+  assert.equal(result.doc, '1. sadas\n  a. dsada\n  b. dasd\n2. dasdas');
+});
+
+test('outdentListItem renumbers ordered siblings after promoting a nested item', () => {
+  const result = runCommand('1. parent\n  a. child\n2. next', 19, outdentListItem);
+
+  assert.equal(result.doc, '1. parent\n2. child\n3. next');
+});
+
+test('outdentListItem renumbers once when promoting multiple selected ordered rows', () => {
+  const doc = '1. parent\n  a. one\n  b. two\n  c. three\n2. next';
+  const result = runCommand(doc, { anchor: 10, head: 34 }, outdentListItem);
+
+  assert.equal(result.doc, '1. parent\n2. one\n3. two\n4. three\n5. next');
+});
+
 test('continueListMarkup continues lettered and roman ordered lists', () => {
   assert.equal(runCommand('  a. item', 9, continueListMarkup).doc, '  a. item\n  b. ');
   assert.equal(runCommand('    i. item', 11, continueListMarkup).doc, '    i. item\n    ii. ');
@@ -228,6 +255,19 @@ test('continueListMarkup exits empty ordered outline rows', () => {
   assert.equal(result.selection.from, '1. item\n'.length);
 
   assert.equal(runCommand('  a. ', 5, continueListMarkup).doc, '');
+});
+
+test('continueListMarkup renumbers following ordered siblings after middle insert', () => {
+  const result = runCommand('1. a\n2. b\n3. c', 9, continueListMarkup);
+
+  assert.equal(result.doc, '1. a\n2. b\n3. \n4. c');
+  assert.equal(result.selection.from, '1. a\n2. b\n3. '.length);
+});
+
+test('continueListMarkup preserves nested ordered numbering when renumbering siblings', () => {
+  const result = runCommand('1. a\n2. b\n  a. child\n3. c', 9, continueListMarkup);
+
+  assert.equal(result.doc, '1. a\n2. b\n3. \n  a. child\n4. c');
 });
 
 test('continueListMarkup continues ordered outline rows after indenting', () => {

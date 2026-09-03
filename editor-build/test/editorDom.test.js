@@ -63,7 +63,9 @@ async function createTestEditor(doc, selection = doc.length) {
     host: createHostBridge(),
     platform: 'browser',
   });
-  controller.view.dispatch({ selection: { anchor: selection } });
+  controller.view.dispatch({
+    selection: typeof selection === 'number' ? { anchor: selection } : selection,
+  });
   await new Promise((resolve) => setTimeout(resolve, 20));
   return controller;
 }
@@ -404,6 +406,53 @@ test('editor keymap exits ordered list after pressing enter on empty marker', as
 
   assert.equal(await pressEditorKey(controller.view, 'Enter'), true);
   assert.equal(controller.view.state.doc.toString(), '1. item\n');
+});
+
+test('editor keymap renumbers ordered siblings after middle insert', async () => {
+  const controller = await createTestEditor('1. a\n2. b\n3. c', 9);
+
+  assert.equal(await pressEditorKey(controller.view, 'Enter'), true);
+
+  assert.equal(controller.view.state.doc.toString(), '1. a\n2. b\n3. \n4. c');
+});
+
+test('editor keymap renumbers outer ordered siblings after indenting inserted item', async () => {
+  const controller = await createTestEditor('1. sadas\n2. dasda\n3. dasdas', 8);
+
+  assert.equal(await pressEditorKey(controller.view, 'Enter'), true);
+  assert.equal(await pressEditorKey(controller.view, 'Tab'), true);
+
+  assert.equal(controller.view.state.doc.toString(), '1. sadas\n  a. \n2. dasda\n3. dasdas');
+});
+
+test('editor keymap renumbers ordered siblings after shift tab promotes nested item', async () => {
+  const controller = await createTestEditor('1. parent\n  a. child\n2. next', 19);
+
+  assert.equal(await pressEditorKey(controller.view, 'Tab', { shiftKey: true }), true);
+
+  assert.equal(controller.view.state.doc.toString(), '1. parent\n2. child\n3. next');
+});
+
+test('editor keymap renumbers once after tab indents selected ordered rows', async () => {
+  const controller = await createTestEditor(
+    '1. sadas\n2. dsada\n3. dasd\n4. dasdas',
+    { anchor: 17, head: 24 },
+  );
+
+  assert.equal(await pressEditorKey(controller.view, 'Tab'), true);
+
+  assert.equal(controller.view.state.doc.toString(), '1. sadas\n  a. dsada\n  b. dasd\n2. dasdas');
+});
+
+test('editor keymap renumbers once after shift tab promotes selected ordered rows', async () => {
+  const controller = await createTestEditor(
+    '1. parent\n  a. one\n  b. two\n  c. three\n2. next',
+    { anchor: 10, head: 34 },
+  );
+
+  assert.equal(await pressEditorKey(controller.view, 'Tab', { shiftKey: true }), true);
+
+  assert.equal(controller.view.state.doc.toString(), '1. parent\n2. one\n3. two\n4. three\n5. next');
 });
 
 test('setFontSize reconfigures editor theme and refreshes cursor layer', async () => {

@@ -143,6 +143,14 @@ function orderedMarkerForDepth(depth, punctuation = '.') {
   return `${ORDERED_MARKERS[depth % ORDERED_MARKERS.length]}${punctuation}`;
 }
 
+function orderedValueForDepth(depth, index) {
+  let value = ORDERED_MARKERS[depth % ORDERED_MARKERS.length];
+  for (let i = 1; i < index; i += 1) {
+    value = nextOrderedValue(value);
+  }
+  return value;
+}
+
 function parseListLine(line) {
   const match = line.match(LIST_LINE);
   if (!match) return null;
@@ -197,7 +205,8 @@ export function toggleOrderedList(view) {
 }
 
 export function indentListItem(view) {
-  const changes = selectedLines(view.state)
+  const lines = selectedLines(view.state);
+  const changes = lines
     .map((line) => ({ line, parsed: parseListLine(line.text) }))
     .filter(({ parsed }) => parsed)
     .map(({ line, parsed }) => {
@@ -214,11 +223,14 @@ export function indentListItem(view) {
       };
     });
   if (!changes.length) return false;
-  return dispatchEdits(view, changes);
+  dispatchEdits(view, changes);
+  renumberOrderedListAroundLines(view, lines[0].number, lines[lines.length - 1].number);
+  return true;
 }
 
 export function outdentListItem(view) {
-  const changes = selectedLines(view.state)
+  const lines = selectedLines(view.state);
+  const changes = lines
     .map((line) => ({ line, parsed: parseListLine(line.text), width: indentWidth(line.text) }))
     .filter(({ parsed, width }) => parsed && width > 0)
     .map(({ line, parsed }) => {
@@ -234,7 +246,9 @@ export function outdentListItem(view) {
       };
     });
   if (!changes.length) return false;
-  return dispatchEdits(view, changes);
+  dispatchEdits(view, changes);
+  renumberOrderedListAroundLines(view, lines[0].number, lines[lines.length - 1].number);
+  return true;
 }
 
 function nextOrderedValue(value) {
@@ -246,6 +260,80 @@ function nextOrderedValue(value) {
     if (code >= 97 && code < 122) return `${base.slice(0, -1)}${String.fromCharCode(code + 1)}`;
   }
   return value;
+}
+
+function renumberFollowingOrderedSiblings(state, fromLineNumber, parsedCurrent, insertedValue) {
+  const baseDepth = indentDepth(parsedCurrent.indent);
+  let nextValue = nextOrderedValue(insertedValue);
+  const changes = [];
+
+  for (let number = fromLineNumber + 1; number <= state.doc.lines; number += 1) {
+    const line = state.doc.line(number);
+    const parsed = parseListLine(line.text);
+    if (!parsed) break;
+
+    const depth = indentDepth(parsed.indent);
+    if (depth < baseDepth) break;
+    if (depth > baseDepth) continue;
+    if (!parsed.isOrdered) break;
+
+    const marker = `${nextValue}${parsed.punctuation}`;
+    changes.push({
+      from: line.from + parsed.indent.length,
+      to: line.from + parsed.indent.length + parsed.marker.length,
+      insert: marker,
+    });
+    nextValue = nextOrderedValue(nextValue);
+  }
+
+  return changes;
+}
+
+function listBlockRangeAroundLines(state, startLineNumber, endLineNumber) {
+  let start = startLineNumber;
+  while (start > 1 && isListLine(state.doc.line(start - 1).text)) {
+    start -= 1;
+  }
+
+  let end = endLineNumber;
+  while (end < state.doc.lines && isListLine(state.doc.line(end + 1).text)) {
+    end += 1;
+  }
+
+  return { start, end };
+}
+
+function renumberOrderedListAroundLines(view, startLineNumber, endLineNumber) {
+  const { start, end } = listBlockRangeAroundLines(view.state, startLineNumber, endLineNumber);
+  const counters = [];
+  const changes = [];
+
+  for (let number = start; number <= end; number += 1) {
+    const line = view.state.doc.line(number);
+    const parsed = parseListLine(line.text);
+    if (!parsed) {
+      counters.length = 0;
+      continue;
+    }
+
+    const depth = indentDepth(parsed.indent);
+    counters.length = depth + 1;
+    if (!parsed.isOrdered) continue;
+
+    counters[depth] = (counters[depth] ?? 0) + 1;
+    const marker = `${orderedValueForDepth(depth, counters[depth])}${parsed.punctuation}`;
+    if (marker === parsed.marker) continue;
+
+    changes.push({
+      from: line.from + parsed.indent.length,
+      to: line.from + parsed.indent.length + parsed.marker.length,
+      insert: marker,
+    });
+  }
+
+  if (changes.length) {
+    dispatchEdits(view, changes);
+  }
 }
 
 export function continueListMarkup(view) {
@@ -267,9 +355,21 @@ export function continueListMarkup(view) {
   }
 
   const indent = indentForDepth(indentDepth(parsed.indent));
-  const marker = `${nextOrderedValue(parsed.orderedValue)}${parsed.punctuation}`;
-  return dispatchChange(view, { from: range.from, insert: `\n${indent}${marker}${parsed.space}` }, {
-    anchor: range.from + 1 + indent.length + marker.length + parsed.space.length,
+  const insertedValue = nextOrderedValue(parsed.orderedValue);
+  const marker = `${insertedValue}${parsed.punctuation}`;
+  const insert = `\n${indent}${marker}${parsed.space}`;
+  const renumberChanges = renumberFollowingOrderedSiblings(
+    view.state,
+    line.number,
+    parsed,
+    insertedValue,
+  );
+
+  return dispatchChange(view, [
+    { from: range.from, insert },
+    ...renumberChanges,
+  ], {
+    anchor: range.from + insert.length,
   });
 }
 
