@@ -2,6 +2,21 @@ import AppKit
 import XCTest
 @testable import only_stickies
 
+private final class EditCommandRecordingView: NSView {
+    private(set) var actions: [String] = []
+
+    override var acceptsFirstResponder: Bool { true }
+
+    @objc func copy(_ sender: Any?) { actions.append("copy") }
+    @objc func cut(_ sender: Any?) { actions.append("cut") }
+    @objc func paste(_ sender: Any?) { actions.append("paste") }
+    @objc override func selectAll(_ sender: Any?) { actions.append("selectAll") }
+}
+
+private final class IncapableFirstResponderView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
 final class StickyWindowControllerTests: XCTestCase {
     func testAppliesDefaultFontSizeToEditor() throws {
         let originalDefaultFontSize = SettingsStore.shared.defaultFontSize
@@ -169,6 +184,86 @@ final class StickyWindowControllerTests: XCTestCase {
         let event = try makeKeyEvent(characters: "w", keyCode: 13, modifierFlags: [.command])
         XCTAssertTrue(panel.performKeyEquivalent(with: event))
         XCTAssertFalse(panel.isVisible)
+    }
+
+    func testStandardEditShortcutsReachPanelFirstResponder() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let controller = StickyWindowController(note: makeNote(), store: store)
+        defer { controller.window?.close() }
+        let panel = try XCTUnwrap(controller.window as? StickyPanel)
+        let responder = EditCommandRecordingView()
+        panel.contentView?.addSubview(responder)
+        XCTAssertTrue(panel.makeFirstResponder(responder))
+
+        let shortcuts: [(characters: String, keyCode: UInt16, action: String)] = [
+            ("c", 8, "copy"),
+            ("x", 7, "cut"),
+            ("v", 9, "paste"),
+            ("a", 0, "selectAll"),
+        ]
+
+        for shortcut in shortcuts {
+            let event = try makeKeyEvent(
+                characters: shortcut.characters,
+                keyCode: shortcut.keyCode,
+                modifierFlags: [.command]
+            )
+            XCTAssertTrue(panel.performKeyEquivalent(with: event))
+        }
+
+        XCTAssertEqual(responder.actions, ["copy", "cut", "paste", "selectAll"])
+    }
+
+    func testStandardEditRoutingIgnoresKeyUp() throws {
+        let (panel, responder, controller) = try makePanelWithEditResponder()
+        defer { controller.window?.close() }
+        let event = try makeKeyEvent(
+            type: .keyUp,
+            characters: "c",
+            keyCode: 8,
+            modifierFlags: [.command]
+        )
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: event))
+        XCTAssertTrue(responder.actions.isEmpty)
+    }
+
+    func testStandardEditRoutingIgnoresAdditionalModifiers() throws {
+        let (panel, responder, controller) = try makePanelWithEditResponder()
+        defer { controller.window?.close() }
+        let event = try makeKeyEvent(
+            characters: "V",
+            charactersIgnoringModifiers: "v",
+            keyCode: 9,
+            modifierFlags: [.command, .shift]
+        )
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: event))
+        XCTAssertTrue(responder.actions.isEmpty)
+    }
+
+    func testUnknownCommandShortcutFallsThrough() throws {
+        let (panel, responder, controller) = try makePanelWithEditResponder()
+        defer { controller.window?.close() }
+        let event = try makeKeyEvent(characters: "b", keyCode: 11, modifierFlags: [.command])
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: event))
+        XCTAssertTrue(responder.actions.isEmpty)
+    }
+
+    func testStandardEditShortcutFallsThroughWhenFirstResponderCannotHandleIt() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let controller = StickyWindowController(note: makeNote(), store: store)
+        defer { controller.window?.close() }
+        let panel = try XCTUnwrap(controller.window as? StickyPanel)
+        let responder = IncapableFirstResponderView()
+        panel.contentView?.addSubview(responder)
+        XCTAssertTrue(panel.makeFirstResponder(responder))
+        let event = try makeKeyEvent(characters: "c", keyCode: 8, modifierFlags: [.command])
+
+        XCTAssertFalse(panel.performKeyEquivalent(with: event))
     }
 
     func testIncreaseFontSizeShortcutMatchesCommandEqual() throws {
@@ -442,6 +537,19 @@ final class StickyWindowControllerTests: XCTestCase {
             createdAt: Date(),
             modifiedAt: Date()
         )
+    }
+
+    private func makePanelWithEditResponder() throws
+        -> (StickyPanel, EditCommandRecordingView, StickyWindowController)
+    {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let controller = StickyWindowController(note: makeNote(), store: store)
+        let panel = try XCTUnwrap(controller.window as? StickyPanel)
+        let responder = EditCommandRecordingView()
+        panel.contentView?.addSubview(responder)
+        XCTAssertTrue(panel.makeFirstResponder(responder))
+        return (panel, responder, controller)
     }
 
     private func makeKeyEvent(

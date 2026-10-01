@@ -23,7 +23,27 @@ final class StickyPanel: NSPanel {
             stickyController?.adjustFontSize(by: -1)
             return true
         }
+        if performStandardEditShortcut(with: event) {
+            return true
+        }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private func performStandardEditShortcut(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard modifiers == .command else { return false }
+
+        let action: Selector
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c": action = #selector(NSText.copy(_:))
+        case "x": action = #selector(NSText.cut(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        case "a": action = #selector(NSText.selectAll(_:))
+        default: return false
+        }
+
+        return firstResponder?.tryToPerform(action, with: nil) ?? false
     }
 }
 
