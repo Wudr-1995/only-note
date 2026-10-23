@@ -16,7 +16,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
         return formatter
     }()
 
-    let store: NoteStore
+    private(set) var store: NoteStore
     var conflictResolutionProvider: ((StickyWindowController, String, String) -> StickyConflictResolution?)?
     private var controllers: [UUID: StickyWindowController] = [:]
     private var stickyOffsetIndex: Int = 0
@@ -53,6 +53,8 @@ final class WindowManager: NSObject, NSMenuDelegate {
         let now = Date()
         let note = Note(
             id: id, color: SettingsStore.shared.defaultColor, frame: frame, pinned: false,
+            // 新便签拿全局那份「新便签初始字号」开局，之后就是它自己的了。
+            fontSize: SettingsStore.shared.newStickyFontSize,
             createdAt: now, modifiedAt: now
         )
         do {
@@ -75,6 +77,26 @@ final class WindowManager: NSObject, NSMenuDelegate {
     }
 
     // MARK: - Restore
+
+    /// 换存储位置后重新装载。
+    ///
+    /// 关掉现在开着的便签，换 store，重挂 FileWatcher，再把新位置里的
+    /// 便签全部打开。以前这里只能让用户重启 App —— 换个目录就重启一次，
+    /// 太重了，而且开着的那几张便签会直接消失。
+    func reload(store newStore: NoteStore) {
+        for controller in controllers.values {
+            // 编辑器里可能还有没落盘的最后几个字，先写进旧位置。
+            controller.flushContentToDisk()
+            controller.closeSticky()
+        }
+        controllers.removeAll()
+        store = newStore
+        fileWatcher?.stop()
+        fileWatcher = try? FileWatcher(url: newStore.notesURL) { [weak self] _ in
+            self?.handleExternalChange()
+        }
+        restoreAllNotes()
+    }
 
     func restoreAllNotes() {
         let db: Database
@@ -216,6 +238,19 @@ final class WindowManager: NSObject, NSMenuDelegate {
         frontmostController?.closeSticky()
     }
 
+    @discardableResult
+    func cycleSticky(from current: NSWindow, backward: Bool) -> Bool {
+        // Window numbers keep a stable order as focus changes, unlike the
+        // application's front-to-back orderedWindows array.
+        let windows = controllers.values.compactMap(\.window)
+            .filter { $0.isVisible && !$0.isMiniaturized }
+            .sorted { $0.windowNumber < $1.windowNumber }
+        guard let index = windows.firstIndex(where: { $0 === current }) else { return false }
+        let next = (index + (backward ? windows.count - 1 : 1)) % windows.count
+        windows[next].makeKeyAndOrderFront(nil)
+        return true
+    }
+
     // MARK: - Delete
 
     func deleteNote(id: UUID) {
@@ -248,6 +283,12 @@ final class WindowManager: NSObject, NSMenuDelegate {
     // MARK: - Callbacks
 
     private func wireCallbacks(_ controller: StickyWindowController, note: Note) {
+        if let panel = controller.window as? StickyPanel {
+            panel.onCycleWindow = { [weak self, weak panel] backward in
+                guard let self, let panel else { return false }
+                return self.cycleSticky(from: panel, backward: backward)
+            }
+        }
         controller.onFrameChange = { [weak self] frame in
             guard let self = self else { return }
             do {

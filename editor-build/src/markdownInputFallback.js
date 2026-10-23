@@ -1,5 +1,6 @@
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { nextOrderedValue } from './orderedListNumbering.js';
 
 const ORDERED_LIST_LINE = /^(\s*)(\d+|[A-Za-z]+)([.)])(\s+)/;
 
@@ -24,15 +25,6 @@ function parseOrderedListLine(text) {
   };
 }
 
-function nextOrderedValue(value) {
-  if (/^\d+$/.test(value)) return String(Number(value) + 1);
-  const base = value.toLowerCase();
-  if (/^i+$/.test(base)) return `${base}i`;
-  const code = base.charCodeAt(base.length - 1);
-  if (code >= 97 && code < 122) return `${base.slice(0, -1)}${String.fromCharCode(code + 1)}`;
-  return value;
-}
-
 function shouldPatchContinuation(state) {
   const range = state.selection.main;
   if (!range.empty) return null;
@@ -46,8 +38,9 @@ function shouldPatchContinuation(state) {
   if (!parsed) return null;
   if (!/\S/.test(previous.text.slice(parsed.prefixLength))) return null;
 
-  const indent = indentForDepth(Math.floor(indentColumns(parsed.indent) / 2));
-  const marker = `${nextOrderedValue(parsed.value)}${parsed.punctuation}`;
+  const depth = Math.floor(indentColumns(parsed.indent) / 2);
+  const indent = indentForDepth(depth);
+  const marker = `${nextOrderedValue(parsed.value, depth)}${parsed.punctuation}`;
   return {
     from: line.from,
     to: line.to,
@@ -67,6 +60,7 @@ export function createMarkdownInputFallback() {
     update.view.dispatch({
       changes: { from: patch.from, to: patch.to, insert: patch.insert },
       selection: { anchor: patch.from + patch.insert.length },
+      scrollIntoView: true,
       userEvent: 'input',
     });
   });

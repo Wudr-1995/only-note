@@ -13,6 +13,81 @@ final class WindowManagerTests: XCTestCase {
         store = try NoteStore(rootURL: storage.url)
     }
 
+    /// 新便签拿"新便签初始字号"开局。
+    func testNewStickyStartsWithTheConfiguredFontSize() throws {
+        let original = SettingsStore.shared.newStickyFontSize
+        SettingsStore.shared.newStickyFontSize = 17
+        defer { SettingsStore.shared.newStickyFontSize = original }
+
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+
+        XCTAssertEqual(controller.currentFontSize, 17)
+        let db = try store.loadDatabase()
+        XCTAssertEqual(db.notes[controller.noteID.uuidString]?.fontSize, 17)
+    }
+
+    /// 换存储位置后要重新装载 —— 不用重启 App。
+    func testReloadSwitchesToTheNewStorageAndOpensItsStickies() throws {
+        let manager = WindowManager(store: store)
+        let original = try XCTUnwrap(manager.createNewSticky())
+        defer { original.window?.close() }
+        XCTAssertTrue(original.window?.isVisible ?? false)
+
+        let newRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("only-stickies-reload-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: newRoot) }
+        let newStore = try NoteStore(rootURL: newRoot)
+        let moved = Note(id: UUID(), color: .blue, frame: .default, pinned: false,
+                         createdAt: Date(timeIntervalSince1970: 0),
+                         modifiedAt: Date(timeIntervalSince1970: 0))
+        try newStore.writeNote(id: moved.id, body: "from the new folder")
+        var db = try newStore.loadDatabase()
+        db.notes[moved.id.uuidString] = moved
+        try newStore.saveDatabase(db)
+
+        manager.reload(store: newStore)
+
+        XCTAssertFalse(original.window?.isVisible ?? true, "换位置后旧位置的便签应该关掉")
+        XCTAssertTrue(manager.showSticky(id: moved.id), "新位置的便签应该已经打开")
+    }
+
+    func testCommandBacktickCyclesVisibleStickiesInBothDirections() throws {
+        let manager = WindowManager(store: store)
+        let first = try XCTUnwrap(manager.createNewSticky())
+        let second = try XCTUnwrap(manager.createNewSticky())
+        let third = try XCTUnwrap(manager.createNewSticky())
+        defer {
+            first.window?.close()
+            second.window?.close()
+            third.window?.close()
+        }
+        let panels = try [first, second, third].map { try XCTUnwrap($0.window as? StickyPanel) }
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+            windowNumber: panels[0].windowNumber, context: nil, characters: "`",
+            charactersIgnoringModifiers: "`", isARepeat: false, keyCode: 50
+        ))
+        panels[0].makeKeyAndOrderFront(nil)
+        XCTAssertTrue(panels[0].performKeyEquivalent(with: event))
+        XCTAssertTrue(panels[1].isKeyWindow)
+        XCTAssertTrue(panels[1].performKeyEquivalent(with: event))
+        XCTAssertTrue(panels[2].isKeyWindow)
+        XCTAssertTrue(panels[2].performKeyEquivalent(with: event))
+        XCTAssertTrue(panels[0].isKeyWindow)
+        panels[1].orderOut(nil)
+        XCTAssertTrue(panels[0].performKeyEquivalent(with: event))
+        XCTAssertTrue(panels[2].isKeyWindow)
+        let reverse = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+            windowNumber: panels[2].windowNumber, context: nil, characters: "~",
+            charactersIgnoringModifiers: "`", isARepeat: false, keyCode: 50
+        ))
+        XCTAssertTrue(panels[2].performKeyEquivalent(with: reverse))
+        XCTAssertTrue(panels[0].isKeyWindow)
+    }
+
     func testPopulateShowStickyMenuUsesRecentNotesAndExtractedTitles() throws {
         let manager = WindowManager(store: store)
         let olderID = UUID()

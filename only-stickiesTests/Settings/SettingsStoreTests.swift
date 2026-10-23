@@ -32,21 +32,21 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.defaultColor, .yellow)
     }
 
-    func testDefaultFontSizeReturnsThirteenWhenUnset() {
-        XCTAssertEqual(store.defaultFontSize, 13.0)
+    func testNewStickyFontSizeReturnsThirteenWhenUnset() {
+        XCTAssertEqual(store.newStickyFontSize, 13.0)
     }
 
-    func testDefaultFontSizeRoundTrips() {
-        store.defaultFontSize = 16
-        XCTAssertEqual(store.defaultFontSize, 16.0)
+    func testNewStickyFontSizeRoundTrips() {
+        store.newStickyFontSize = 16
+        XCTAssertEqual(store.newStickyFontSize, 16.0)
     }
 
-    func testDefaultFontSizeIsClampedToSupportedRange() {
-        store.defaultFontSize = 4
-        XCTAssertEqual(store.defaultFontSize, 10.0)
+    func testNewStickyFontSizeIsClampedToSupportedRange() {
+        store.newStickyFontSize = 4
+        XCTAssertEqual(store.newStickyFontSize, 10.0)
 
-        store.defaultFontSize = 42
-        XCTAssertEqual(store.defaultFontSize, 20.0)
+        store.newStickyFontSize = 42
+        XCTAssertEqual(store.newStickyFontSize, 20.0)
     }
 
     func testHasOnboardedRoundTrips() {
@@ -178,7 +178,7 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.currentStorageURL.standardizedFileURL, sourceRoot.standardizedFileURL)
     }
 
-    func testExportBackupCopiesDatabaseAndNotesDirectory() throws {
+    func testExportBackupProducesASingleZipWithDatabaseAndNotes() throws {
         let sourceRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("only-stickies-source-\(UUID().uuidString)")
         let sourceNotes = sourceRoot.appendingPathComponent("notes")
@@ -208,12 +208,21 @@ final class SettingsStoreTests: XCTestCase {
             date: Date(timeIntervalSince1970: 1_777_777_777)
         )
 
-        XCTAssertEqual(backupURL.lastPathComponent, "only-stickies-backup-20260503-110937")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.appendingPathComponent("db.json").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.appendingPathComponent("notes/note.md").path))
+        // 导出应该给**一个文件**，不是一个散落的文件夹。
+        XCTAssertEqual(backupURL.lastPathComponent, "only-stickies-backup-20260503-110937.zip")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+
+        // 展开看看里面有没有 db.json 和 notes/note.md。
+        let expanded = exportRoot.appendingPathComponent("expanded")
+        try FileManager.default.createDirectory(at: expanded, withIntermediateDirectories: true)
+        try expandZip(backupURL, into: expanded)
+
+        let files = try allFiles(under: expanded)
+        XCTAssertTrue(files.contains { $0.hasSuffix("db.json") }, "备份里应该有 db.json，实际：\(files)")
+        XCTAssertTrue(files.contains { $0.hasSuffix("notes/note.md") }, "备份里应该有 notes/note.md，实际：\(files)")
     }
 
-    func testExportBackupAvoidsOverwritingExistingBackupFolder() throws {
+    func testExportBackupAvoidsOverwritingExistingBackup() throws {
         let sourceRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("only-stickies-source-\(UUID().uuidString)")
         let exportRoot = FileManager.default.temporaryDirectory
@@ -226,9 +235,11 @@ final class SettingsStoreTests: XCTestCase {
             at: sourceRoot.appendingPathComponent("notes"),
             withIntermediateDirectories: true
         )
-        try FileManager.default.createDirectory(
-            at: exportRoot.appendingPathComponent("only-stickies-backup-20260503-110937"),
-            withIntermediateDirectories: true
+        try FileManager.default.createDirectory(at: exportRoot, withIntermediateDirectories: true)
+        try "existing".write(
+            to: exportRoot.appendingPathComponent("only-stickies-backup-20260503-110937.zip"),
+            atomically: true,
+            encoding: .utf8
         )
         store.saveStorageBookmark(sourceRoot)
 
@@ -238,8 +249,35 @@ final class SettingsStoreTests: XCTestCase {
             date: Date(timeIntervalSince1970: 1_777_777_777)
         )
 
-        XCTAssertEqual(backupURL.lastPathComponent, "only-stickies-backup-20260503-110937-1")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.appendingPathComponent("db.json").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.appendingPathComponent("notes").path))
+        XCTAssertEqual(backupURL.lastPathComponent, "only-stickies-backup-20260503-110937-1.zip")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    // MARK: - Helpers
+
+    /// 解开 zip（用系统的 ditto，测试里不引第三方依赖）。
+    private func expandZip(_ zipURL: URL, into directory: URL) throws {
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", zipURL.path, directory.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        XCTAssertEqual(ditto.terminationStatus, 0, "ditto 解压失败")
+    }
+
+    /// 目录下的所有文件（相对路径）。
+    private func allFiles(under directory: URL) throws -> [String] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey]
+        ) else { return [] }
+        var result: [String] = []
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
+            guard values?.isRegularFile == true else { continue }
+            let relative = url.path.replacingOccurrences(of: directory.path + "/", with: "")
+            result.append(relative)
+        }
+        return result
     }
 }

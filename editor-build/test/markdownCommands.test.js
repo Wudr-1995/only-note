@@ -51,11 +51,13 @@ function normalizeSelection(selection) {
 
 function runCommand(doc, selection, command) {
   installDom();
+  const transactions = [];
   const view = new EditorView({
     parent: document.getElementById('editor'),
     state: EditorState.create({
       doc,
       selection: normalizeSelection(selection),
+      extensions: [EditorView.updateListener.of((update) => transactions.push(...update.transactions))],
     }),
   });
 
@@ -64,6 +66,7 @@ function runCommand(doc, selection, command) {
   return {
     doc: view.state.doc.toString(),
     selection: view.state.selection.main,
+    transactions,
   };
 }
 
@@ -239,6 +242,51 @@ test('outdentListItem renumbers once when promoting multiple selected ordered ro
 test('continueListMarkup continues lettered and roman ordered lists', () => {
   assert.equal(runCommand('  a. item', 9, continueListMarkup).doc, '  a. item\n  b. ');
   assert.equal(runCommand('    i. item', 11, continueListMarkup).doc, '    i. item\n    ii. ');
+});
+
+test('Enter at the end of an ordered outline reveals the new cursor line', () => {
+  const prefix = `${'paragraph\n'.repeat(40)}\n`;
+  for (const item of ['1. item', '  a. item', '    iii. item', '2. ']) {
+    const doc = prefix + item;
+    const result = runCommand(doc, doc.length, continueListMarkup);
+    const transaction = result.transactions.find((tr) => tr.docChanged);
+    assert.equal(transaction.scrollIntoView, true);
+    assert.equal(result.selection.head, result.doc.length);
+  }
+});
+
+test('continueListMarkup advances roman numerals at the third outline level', () => {
+  for (const [value, next] of [
+    ['iii', 'iv'], ['iv', 'v'], ['v', 'vi'], ['viii', 'ix'], ['ix', 'x'],
+    ['x', 'xi'], ['xxxix', 'xl'], ['xlix', 'l'], ['xcix', 'c'],
+  ]) {
+    const doc = `    ${value}. item`;
+    const result = runCommand(doc, doc.length, continueListMarkup);
+    assert.equal(result.doc, `${doc}\n    ${next}. `);
+    assert.equal(result.selection.from, result.doc.length);
+  }
+  const doc = '          iii) item';
+  assert.equal(runCommand(doc, doc.length, continueListMarkup).doc, `${doc}\n          iv) `);
+});
+
+test('continueListMarkup keeps roman-looking letters alphabetical at the second level', () => {
+  for (const [value, next] of [['i', 'j'], ['v', 'w'], ['x', 'y'], ['c', 'd']]) {
+    const doc = `  ${value}. item`;
+    assert.equal(runCommand(doc, doc.length, continueListMarkup).doc, `${doc}\n  ${next}. `);
+  }
+});
+
+test('continueListMarkup renumbers roman siblings after a middle insertion', () => {
+  const before = '    iii. three';
+  const doc = `${before}\n    iv. four\n    v. five`;
+  assert.equal(runCommand(doc, before.length, continueListMarkup).doc,
+    `${before}\n    iv. \n    v. four\n    vi. five`);
+});
+
+test('indenting multiple ordered rows assigns canonical roman numerals', () => {
+  const doc = '  a. one\n  b. two\n  c. three\n  d. four\n  e. five';
+  assert.equal(runCommand(doc, { anchor: 0, head: doc.length }, indentListItem).doc,
+    '    i. one\n    ii. two\n    iii. three\n    iv. four\n    v. five');
 });
 
 test('continueListMarkup normalizes tab indentation in ordered outlines', () => {

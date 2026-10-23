@@ -6,6 +6,12 @@ final class NoteStore {
     let dbURL: URL
     let assetsURL: URL
 
+    /// 老库里没有 `fontSize` 字段时的回退值。
+    ///
+    /// 升级前字号是全局的，老便签没有自己的字号。解码时用当时那份全局值
+    /// 顶上，已有便签的字号才不会在升级后跳掉。
+    private let legacyFontSize: Double
+
     // Set by `writeNote` / `saveDatabase` right before they touch
     // the filesystem. WindowManager's FileWatcher reads this and
     // ignores events that arrive within `selfWriteSuppressionWindow`
@@ -26,11 +32,12 @@ final class NoteStore {
         Date().timeIntervalSince(lastSelfWriteTime) < selfWriteSuppressionWindow
     }
 
-    init(rootURL: URL) throws {
+    init(rootURL: URL, legacyFontSize: Double = NoteFontSize.defaultValue) throws {
         self.rootURL = rootURL
         self.notesURL = rootURL.appendingPathComponent("notes")
         self.dbURL = rootURL.appendingPathComponent("db.json")
         self.assetsURL = rootURL.appendingPathComponent("assets")
+        self.legacyFontSize = legacyFontSize
         try ensureNotesDirectory()
     }
 
@@ -41,7 +48,9 @@ final class NoteStore {
         let data = try Data(contentsOf: dbURL)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Database.self, from: data)
+        return try Note.withLegacyFontSizeFallback(legacyFontSize) {
+            try decoder.decode(Database.self, from: data)
+        }
     }
 
     func saveDatabase(_ db: Database) throws {
@@ -127,6 +136,9 @@ final class NoteStore {
             color: source.color,
             frame: source.frame,
             pinned: source.pinned,
+            // 副本要跟原张长得一样：字体、字号都得带过去。
+            fontFamily: source.fontFamily,
+            fontSize: source.fontSize,
             createdAt: createdAt,
             modifiedAt: createdAt
         )
@@ -135,6 +147,14 @@ final class NoteStore {
         db.notes[duplicate.id.uuidString] = duplicate
         try saveDatabase(db)
         return duplicate
+    }
+
+    /// 存储目录的规模：几条便签 + 占多少磁盘。
+    ///
+    /// 设置页要显示这个 —— 改存储位置之前，用户最想知道的就是
+    /// "我到底有多少数据要搬"。
+    func storageStats() -> StorageStats {
+        StorageStats.measure(rootURL: rootURL)
     }
 
     private func ensureNotesDirectory() throws {
@@ -168,4 +188,46 @@ final class NoteStore {
 
 enum NoteStoreError: Error {
     case unsupportedImageAsset
+}
+
+/// 存储目录的规模。
+struct StorageStats: Equatable {
+    let noteCount: Int
+    let byteCount: Int
+
+    /// 人话摘要，给设置页用。
+    var summary: String {
+        let count = "\(noteCount) \(noteCount == 1 ? "sticky" : "stickies")"
+        let size = ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file)
+        return "\(count) · \(size) on disk"
+    }
+
+    /// 量一个存储目录。
+    ///
+    /// 只读，不产生副作用 —— 不能因为看一眼大小就往用户的目录里塞东西。
+    static func measure(rootURL: URL) -> StorageStats {
+        var noteCount = 0
+        let dbURL = rootURL.appendingPathComponent("db.json")
+        if let data = try? Data(contentsOf: dbURL) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let db = try? decoder.decode(Database.self, from: data) {
+                noteCount = db.notes.count
+            }
+        }
+
+        var byteCount = 0
+        if let enumerator = FileManager.default.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for case let url as URL in enumerator {
+                let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                guard values?.isRegularFile == true else { continue }
+                byteCount += values?.fileSize ?? 0
+            }
+        }
+        return StorageStats(noteCount: noteCount, byteCount: byteCount)
+    }
 }

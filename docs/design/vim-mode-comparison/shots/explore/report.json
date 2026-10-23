@@ -1,0 +1,141 @@
+[
+  {
+    "file": "00-baseline.png",
+    "target": "/Users/wudiru/Documents/develop/only-note/docs/design/vim-mode-comparison/candidates/00-baseline.html",
+    "name": "现状",
+    "state": null,
+    "size": "1180x470",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 4.5:1，大字低于 3:1）",
+        "count": 3,
+        "examples": [
+          "span.vim「VIM」（2.67:1）",
+          "div.caption「便签实际尺寸 220 × 160 pt · 此处」（4.43:1）",
+          "span.vim「VIM」（2.67:1）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "01-native-sticky.png",
+    "target": "/Users/wudiru/Documents/develop/only-note/docs/design/vim-mode-comparison/candidates/01-native-sticky.html",
+    "name": "01 原生便笺",
+    "state": null,
+    "size": "1180x470",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 4.5:1，大字低于 3:1）",
+        "count": 1,
+        "examples": [
+          "div.caption「便签实际尺寸 220 × 160 pt · 此处」（4.43:1）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "02-mode-chip.png",
+    "target": "/Users/wudiru/Documents/develop/only-note/docs/design/vim-mode-comparison/candidates/02-mode-chip.html",
+    "name": "02 状态芯片",
+    "state": null,
+    "size": "1180x470",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 4.5:1，大字低于 3:1）",
+        "count": 5,
+        "examples": [
+          "div.caption「便签实际尺寸 220 × 160 pt · 此处」（4.43:1）",
+          "div「VIM 关」（3.19:1）",
+          "div「NORMAL」（3.19:1）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "03-paper-overlay.png",
+    "target": "/Users/wudiru/Documents/develop/only-note/docs/design/vim-mode-comparison/candidates/03-paper-overlay.html",
+    "name": "03 纸面浮贴",
+    "state": null,
+    "size": "1180x470",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 4.5:1，大字低于 3:1）",
+        "count": 7,
+        "examples": [
+          "span.pill.on「VIM」（3.65:1）",
+          "div.caption「便签实际尺寸 220 × 160 pt · 此处」（4.43:1）",
+          "span.pill.on「VIM」（3.65:1）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "sheet.png",
+    "width": 2656,
+    "height": 335,
+    "columns": 4,
+    "items": [
+      {
+        "naturalWidth": 1180,
+        "naturalHeight": 470,
+        "width": 640,
+        "height": 255,
+        "labelHeight": 32,
+        "x": 24,
+        "y": 24,
+        "label": "现状",
+        "labelY": 287
+      },
+      {
+        "naturalWidth": 1180,
+        "naturalHeight": 470,
+        "width": 640,
+        "height": 255,
+        "labelHeight": 32,
+        "x": 680,
+        "y": 24,
+        "label": "01 原生便笺",
+        "labelY": 287
+      },
+      {
+        "naturalWidth": 1180,
+        "naturalHeight": 470,
+        "width": 640,
+        "height": 255,
+        "labelHeight": 32,
+        "x": 1336,
+        "y": 24,
+        "label": "02 状态芯片",
+        "labelY": 287
+      },
+      {
+        "naturalWidth": 1180,
+        "naturalHeight": 470,
+        "width": 640,
+        "height": 255,
+        "labelHeight": 32,
+        "x": 1992,
+        "y": 24,
+        "label": "03 纸面浮贴",
+        "labelY": 287
+      }
+    ],
+    "issues": []
+  }
+]

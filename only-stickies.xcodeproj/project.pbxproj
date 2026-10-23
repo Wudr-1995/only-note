@@ -13,6 +13,7 @@
 		0737DF04BE77E4E0073705E5 /* NoteStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */; };
 		0BD2D058A628630FE58D2A18 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CB4F53BAB983D7FEF54817E2 /* Assets.xcassets */; };
 		0C59504C1D3A0D483461DE36 /* WindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7A9C29102843AC048C952F /* WindowManager.swift */; };
+		0D1805652EF392F87BB4CDCB /* StorageLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 007BE57D7BFEB6DF03481401 /* StorageLocation.swift */; };
 		135F75E2886C94B493E5FA6D /* codemirror.bundle.js.map in Resources */ = {isa = PBXBuildFile; fileRef = 6D66A3F59884DC7BE0CF3877 /* codemirror.bundle.js.map */; };
 		192B5805EC15DF8CF832878F /* ScreenHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 582CB4DCDEDF3AD7F6BEE40C /* ScreenHelper.swift */; };
 		1A0F14FE07CB1B115B3802CB /* NoteColorBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2076BD64C42190E9C0D8088F /* NoteColorBridgeTests.swift */; };
@@ -24,6 +25,7 @@
 		3FCFB8515ABEDE64D78FAD3A /* FileWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9DBCD0D2347DBB7B18CB07 /* FileWatcher.swift */; };
 		40AC4075B75E76444E80073A /* NoteColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27B9536D4880C71204B8F570 /* NoteColorTests.swift */; };
 		421FE51BFB2A8E3FF49990F4 /* NoteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FCC39EBC49338738A630565 /* NoteTests.swift */; };
+		4C1053FB4767E7E1E12AA330 /* StorageLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EBE3B4335FCFA167EE94794 /* StorageLocationTests.swift */; };
 		4C8119CC2F1B85A65E4B6D78 /* Frame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF5C056D87F16D9E9823AF8 /* Frame.swift */; };
 		56E38A935587AE100B873F8C /* NoteConflictResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819F66B9423F92FBD6EA3303 /* NoteConflictResolverTests.swift */; };
 		765893F32987DF3CF276A209 /* MarkdownEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6765B9914C8B2C1618C02ACD /* MarkdownEditor.swift */; };
@@ -36,19 +38,23 @@
 		94011E858780C38CCBE169C1 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67EE4E3A11EDDFA832221A0A /* SettingsStore.swift */; };
 		9C8EBFDDA514A69E99CA860F /* StickySearchWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31B31BF75C6FF1B2D8368D9F /* StickySearchWindowController.swift */; };
 		9FB25B182E7A767574182010 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504528330B98132C25DC90D1 /* HotkeyManager.swift */; };
+		A7A42BBFE706758D5A65E95D /* StickyVimMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1693CEB4C23A195CEBEC2E4 /* StickyVimMode.swift */; };
 		AD7BD96B2089343F8AA6DF4F /* NoteConflictResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51E28D2CE0CCFB506D996C1 /* NoteConflictResolver.swift */; };
 		B31C8566D0D8C5360175D1B2 /* StickySearchIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBEB32A50E2F2FC916E24E2D /* StickySearchIndexTests.swift */; };
 		BB979D463E6D7A8E6BBC122F /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */; };
+		BBED84AFB824849CACCB00D9 /* StickyModeChipButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F087A195FEE493CD5CA66BF5 /* StickyModeChipButton.swift */; };
 		BDBA1CB16E774FF21BA79C4E /* StorageMigrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 998B89FF947F86C1C8362E4A /* StorageMigrator.swift */; };
 		BF429563387C982EAA696842 /* StickyWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C76531EA37F77893A075B50 /* StickyWindowController.swift */; };
 		C76A29D914F8E81FA106D64D /* codemirror.bundle.js in Resources */ = {isa = PBXBuildFile; fileRef = 166EE12641E09C8DDA5F46B4 /* codemirror.bundle.js */; };
 		CFD153344C9D217C7C78B781 /* StickySearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCE4448C1D03A5C9B307968 /* StickySearchIndex.swift */; };
 		D09AEA2C3CD0DE9379950407 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65BE108ABD58FBB5A841E2C6 /* AppDelegate.swift */; };
+		D41B8F7B0699F70BEF1973FD /* StickyPressableButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA4A2831845C4B687D29579E /* StickyPressableButton.swift */; };
 		D578847436B2B4B6014DFE54 /* only_stickiesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E6617F355A63374D08269F /* only_stickiesApp.swift */; };
 		E053126ECA60AC5D1F9FFAF3 /* FrameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AE8B1B18609A8E93BA1530 /* FrameTests.swift */; };
 		E7FC6BA9BDC7E868AFD1B49D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2932EE74A936FD1BAD3D34A /* SettingsView.swift */; };
 		EB818DC20234240D93007C1C /* Database.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D0771C28EF18A8192A8967 /* Database.swift */; };
 		ECBC38DDC88D5BD0588726B2 /* editor.css in Resources */ = {isa = PBXBuildFile; fileRef = 398A12BDEDD3B815B1C552E3 /* editor.css */; };
+		F3CD1BB25182DBE9A1747A74 /* StickyVimModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89290ABB8BBD28611B046256 /* StickyVimModeTests.swift */; };
 		F3E5FC864E2B605750FFD7C3 /* ScreenInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D6AD65F75054283D048413 /* ScreenInfo.swift */; };
 		FC4A2EA224DA150B9A98D5D4 /* TitleExtractorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 363C81671651AFD0B61E3F6A /* TitleExtractorTests.swift */; };
 		FF1B73DCF4B0E830A273B799 /* StorageMigratorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3169C1973A26074CFEB9BC9 /* StorageMigratorTests.swift */; };
@@ -65,6 +71,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		007BE57D7BFEB6DF03481401 /* StorageLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageLocation.swift; sourceTree = "<group>"; };
 		07AE8B1B18609A8E93BA1530 /* FrameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameTests.swift; sourceTree = "<group>"; };
 		0C76531EA37F77893A075B50 /* StickyWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyWindowController.swift; sourceTree = "<group>"; };
 		0DCE4448C1D03A5C9B307968 /* StickySearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickySearchIndex.swift; sourceTree = "<group>"; };
@@ -90,12 +97,14 @@
 		6C9DBCD0D2347DBB7B18CB07 /* FileWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcher.swift; sourceTree = "<group>"; };
 		6D66A3F59884DC7BE0CF3877 /* codemirror.bundle.js.map */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.module-map"; path = codemirror.bundle.js.map; sourceTree = "<group>"; };
 		6DF81D00CDD429ACC9D74AA9 /* WindowManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagerTests.swift; sourceTree = "<group>"; };
+		6EBE3B4335FCFA167EE94794 /* StorageLocationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageLocationTests.swift; sourceTree = "<group>"; };
 		6F7A9C29102843AC048C952F /* WindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManager.swift; sourceTree = "<group>"; };
 		724B058A75E1661793AFFBDE /* FileWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWatcherTests.swift; sourceTree = "<group>"; };
 		75442D8D674381B9298700F8 /* Note.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Note.swift; sourceTree = "<group>"; };
 		79372983C3BC068724C0C1C2 /* TitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleExtractor.swift; sourceTree = "<group>"; };
 		7FCC39EBC49338738A630565 /* NoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTests.swift; sourceTree = "<group>"; };
 		819F66B9423F92FBD6EA3303 /* NoteConflictResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteConflictResolverTests.swift; sourceTree = "<group>"; };
+		89290ABB8BBD28611B046256 /* StickyVimModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyVimModeTests.swift; sourceTree = "<group>"; };
 		8AE961073C4039933FADFEDC /* NoteColorBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteColorBridge.swift; sourceTree = "<group>"; };
 		8BF84DF4B2C30BD11708B623 /* StickyWindowControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyWindowControllerTests.swift; sourceTree = "<group>"; };
 		907303C2758EFB3D4F66A8A2 /* only_stickiesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = only_stickiesTests.swift; sourceTree = "<group>"; };
@@ -108,8 +117,11 @@
 		CB4F53BAB983D7FEF54817E2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D8CFAC34F38EE5D09BD2ED1D /* NoteStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteStoreTests.swift; sourceTree = "<group>"; };
 		DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
+		DA4A2831845C4B687D29579E /* StickyPressableButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyPressableButton.swift; sourceTree = "<group>"; };
 		DBEB32A50E2F2FC916E24E2D /* StickySearchIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickySearchIndexTests.swift; sourceTree = "<group>"; };
 		E2928B9F4874E401E399E156 /* only-stickiesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "only-stickiesTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F087A195FEE493CD5CA66BF5 /* StickyModeChipButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyModeChipButton.swift; sourceTree = "<group>"; };
+		F1693CEB4C23A195CEBEC2E4 /* StickyVimMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StickyVimMode.swift; sourceTree = "<group>"; };
 		F3169C1973A26074CFEB9BC9 /* StorageMigratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageMigratorTests.swift; sourceTree = "<group>"; };
 		F38970684186D15EECCC3873 /* NoteColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteColor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -133,6 +145,7 @@
 				07AE8B1B18609A8E93BA1530 /* FrameTests.swift */,
 				27B9536D4880C71204B8F570 /* NoteColorTests.swift */,
 				7FCC39EBC49338738A630565 /* NoteTests.swift */,
+				89290ABB8BBD28611B046256 /* StickyVimModeTests.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -182,6 +195,7 @@
 				75442D8D674381B9298700F8 /* Note.swift */,
 				F38970684186D15EECCC3873 /* NoteColor.swift */,
 				66D6AD65F75054283D048413 /* ScreenInfo.swift */,
+				F1693CEB4C23A195CEBEC2E4 /* StickyVimMode.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -191,6 +205,7 @@
 			children = (
 				67EE4E3A11EDDFA832221A0A /* SettingsStore.swift */,
 				B2932EE74A936FD1BAD3D34A /* SettingsView.swift */,
+				007BE57D7BFEB6DF03481401 /* StorageLocation.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -262,6 +277,7 @@
 			isa = PBXGroup;
 			children = (
 				DA43448837A600C45EAB2B45 /* SettingsStoreTests.swift */,
+				6EBE3B4335FCFA167EE94794 /* StorageLocationTests.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -321,6 +337,8 @@
 			children = (
 				8AE961073C4039933FADFEDC /* NoteColorBridge.swift */,
 				6BE9BE63DC7CA71348824D10 /* StickyContextMenu.swift */,
+				F087A195FEE493CD5CA66BF5 /* StickyModeChipButton.swift */,
+				DA4A2831845C4B687D29579E /* StickyPressableButton.swift */,
 				0C76531EA37F77893A075B50 /* StickyWindowController.swift */,
 				6F7A9C29102843AC048C952F /* WindowManager.swift */,
 			);
@@ -467,7 +485,9 @@
 				421FE51BFB2A8E3FF49990F4 /* NoteTests.swift in Sources */,
 				BB979D463E6D7A8E6BBC122F /* SettingsStoreTests.swift in Sources */,
 				B31C8566D0D8C5360175D1B2 /* StickySearchIndexTests.swift in Sources */,
+				F3CD1BB25182DBE9A1747A74 /* StickyVimModeTests.swift in Sources */,
 				927918070FAADDA4D4F235A3 /* StickyWindowControllerTests.swift in Sources */,
+				4C1053FB4767E7E1E12AA330 /* StorageLocationTests.swift in Sources */,
 				FF1B73DCF4B0E830A273B799 /* StorageMigratorTests.swift in Sources */,
 				930187022A7654B35FF81B8A /* TestStorage.swift in Sources */,
 				FC4A2EA224DA150B9A98D5D4 /* TitleExtractorTests.swift in Sources */,
@@ -497,9 +517,13 @@
 				94011E858780C38CCBE169C1 /* SettingsStore.swift in Sources */,
 				E7FC6BA9BDC7E868AFD1B49D /* SettingsView.swift in Sources */,
 				3CC8F24E3037BAF62CFF4D88 /* StickyContextMenu.swift in Sources */,
+				BBED84AFB824849CACCB00D9 /* StickyModeChipButton.swift in Sources */,
+				D41B8F7B0699F70BEF1973FD /* StickyPressableButton.swift in Sources */,
 				CFD153344C9D217C7C78B781 /* StickySearchIndex.swift in Sources */,
 				9C8EBFDDA514A69E99CA860F /* StickySearchWindowController.swift in Sources */,
+				A7A42BBFE706758D5A65E95D /* StickyVimMode.swift in Sources */,
 				BF429563387C982EAA696842 /* StickyWindowController.swift in Sources */,
+				0D1805652EF392F87BB4CDCB /* StorageLocation.swift in Sources */,
 				BDBA1CB16E774FF21BA79C4E /* StorageMigrator.swift in Sources */,
 				21D0BF12A37E7AEC0384E6F1 /* TitleExtractor.swift in Sources */,
 				0C59504C1D3A0D483461DE36 /* WindowManager.swift in Sources */,

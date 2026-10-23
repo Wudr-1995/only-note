@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>editor harness</title>
+<!-- The real editor stylesheet and the real CodeMirror bundle, so what we
+     screenshot here is exactly what the app renders. -->
+<link rel="stylesheet" href="editor.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #C2E0FF; }
+  /* Same box the app gives the editor inside a 220x160 sticky. */
+  #editor { width: 220px; height: 132px; }
+  /* CodeMirror blinks the caret with a 1.2s steps(1) animation. Capture it
+     in its "on" phase, otherwise the insert-mode caret is missing from the
+     screenshot and looks like a bug. */
+  .sticky-editor .cm-cursorLayer { animation: none !important; }
+</style>
+</head>
+<body>
+<div id="editor" class="sticky-editor"></div>
+<script src="codemirror.bundle.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const state = params.get('state') || 'normal';
+  const doc = '# 10 月路线图\n- [ ] 存储迁移上线\n- [x] VIM 模式状态条\n- [ ] 搜索面板加筛选';
+
+  window.__editorBoot(document.getElementById('editor'), doc);
+  // The app pushes the note color through this CSS variable.
+  document.documentElement.style.setProperty('--sticky-background', '#C2E0FF');
+  // Vim forces source mode, exactly like the app does.
+  window.__editorSetVimEnabled(true);
+
+  function key(k, code) {
+    // Chrome ignores `keyCode`/`which` in the KeyboardEvent constructor, and
+    // the vim plugin reads them — so define them onto the event by hand.
+    const event = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'keyCode', { get: () => code });
+    Object.defineProperty(event, 'which', { get: () => code });
+    window.__editorView.contentDOM.dispatchEvent(event);
+  }
+
+  function currentMode() {
+    // The plugin tags the scroller with `cm-vimMode` whenever it is not in
+    // insert mode, so the class tells us insert vs the rest.
+    if (!window.__editorView) return '?';
+    const sel = window.__editorView.state.selection.main;
+    const insert = !window.__editorView.scrollDOM.classList.contains('cm-vimMode');
+    const bg = document.querySelectorAll('.cm-selectionBackground');
+    const first = bg[0]
+      ? getComputedStyle(bg[0]).backgroundColor
+      : 'none';
+    return (insert ? 'insert' : (sel.empty ? 'normal' : 'visual'))
+      + ' sel=' + (sel.from + '-' + sel.to)
+      + ' layers=' + bg.length
+      + ' bg=' + first;
+  }
+
+  // Ground truth about the DOM, so we can tell "not drawn" from "drawn but
+  // invisible" apart.
+  function domFacts() {
+    const v = window.__editorView;
+    const scroller = document.querySelector('.cm-scroller');
+    const nativeSel = window.getSelection();
+    const children = scroller
+      ? Array.from(scroller.children).map(c => c.className || c.tagName).join(' + ')
+      : 'no-scroller';
+    const editor = document.querySelector('.cm-editor');
+    return [
+      'ranges=' + v.state.selection.ranges.length,
+      'vp=' + v.viewport.from + '-' + v.viewport.to,
+      'selLayer=' + document.querySelectorAll('.cm-selectionLayer').length,
+      'curLayer=' + document.querySelectorAll('.cm-cursorLayer').length,
+      'editorCls=' + (editor ? editor.className : '-'),
+      'scroller=[' + children + ']',
+      'native="' + (nativeSel ? nativeSel.toString() : '') + '"',
+      'nativeRanges=' + (nativeSel ? nativeSel.rangeCount : 0)
+    ].join(' ');
+  }
+
+  setTimeout(() => {
+    // The vim plugin only acts on keys when the editor holds focus.
+    window.__editorView.contentDOM.focus();
+    setTimeout(() => {
+      if (state === 'visual') {
+        key('v', 86);
+        key('l', 76);
+        key('l', 76);
+      } else if (state === 'insert') {
+        key('i', 73);
+      }
+      // CodeMirror paints the selection layer on the next animation frame,
+      // so read the DOM only after that frame — otherwise the probe reports
+      // a selection that has not been drawn yet.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Report the mode outside the cropped element.
+        const tag = document.createElement('div');
+        tag.style.cssText = 'position:fixed;left:300px;top:8px;font:13px monospace;color:#000';
+        tag.textContent = 'mode=' + currentMode();
+        document.body.appendChild(tag);
+        document.title = 'editor harness — ' + state + ' — ' + currentMode() + ' — ' + domFacts();
+      }));
+    }, 150);
+  }, 250);
+</script>
+</body>
+</html>

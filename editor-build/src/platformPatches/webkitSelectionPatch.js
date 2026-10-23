@@ -5,6 +5,9 @@ export function createWebKitSelectionGuard(host) {
     if (userEvent !== 'select') return tr;
     if (tr.docChanged) return tr;
     if (!tr.selection) return tr;
+    // CodeMirror navigation commands request scrolling; unsolicited DOM
+    // selection resets do not. Keep intentional navigation to position 0.
+    if (tr.scrollIntoView) return tr;
 
     const next = tr.selection.main;
     if (next.head !== 0 || next.anchor !== 0) return tr;

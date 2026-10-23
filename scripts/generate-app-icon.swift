@@ -68,92 +68,8 @@ func renderPNG(size: NSSize, to url: URL, draw: () -> Void) throws {
     try data.write(to: url)
 }
 
-func drawSourceIcon() throws {
-    let size = NSSize(width: 1024, height: 1024)
-    try renderPNG(size: size, to: sourcePath) {
-        NSColor.clear.setFill()
-        NSRect(origin: .zero, size: size).fill()
-
-        let noteRect = NSRect(x: 112, y: 112, width: 800, height: 800)
-        let topBarHeight: CGFloat = 44
-        let cornerRadius: CGFloat = 8
-
-        let shadow = NSShadow()
-        shadow.shadowOffset = NSSize(width: 0, height: -10)
-        shadow.shadowBlurRadius = 22
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-        shadow.set()
-
-        let notePath = NSBezierPath(roundedRect: noteRect, xRadius: cornerRadius, yRadius: cornerRadius)
-        NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.36, alpha: 1.0).setFill()
-        notePath.fill()
-
-        NSShadow().set()
-
-        let bodyRect = NSRect(
-            x: noteRect.minX,
-            y: noteRect.minY,
-            width: noteRect.width,
-            height: noteRect.height - topBarHeight
-        )
-        NSColor(calibratedRed: 1.0, green: 0.86, blue: 0.38, alpha: 1.0).setFill()
-        bodyRect.fill()
-
-        let bodyGradient = NSGradient(colors: [
-            NSColor.white.withAlphaComponent(0.16),
-            NSColor.clear,
-            NSColor.black.withAlphaComponent(0.025)
-        ])
-        bodyGradient?.draw(in: bodyRect, angle: 90)
-
-        let topBarRect = NSRect(
-            x: noteRect.minX,
-            y: noteRect.maxY - topBarHeight,
-            width: noteRect.width,
-            height: topBarHeight
-        )
-        NSColor(calibratedRed: 0.87, green: 0.70, blue: 0.22, alpha: 1.0).setFill()
-        topBarRect.fill()
-
-        NSColor.black.withAlphaComponent(0.06).setFill()
-        NSRect(x: noteRect.minX, y: topBarRect.minY - 2, width: noteRect.width, height: 2).fill()
-
-        NSColor.white.withAlphaComponent(0.22).setFill()
-        NSRect(x: noteRect.minX + 2, y: noteRect.minY + 5, width: noteRect.width - 4, height: 2).fill()
-
-        NSColor.black.withAlphaComponent(0.07).setStroke()
-        notePath.lineWidth = 1
-        notePath.stroke()
-
-        var seed: UInt64 = 0x5eed_51a7
-        func nextUnit() -> CGFloat {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            return CGFloat((seed >> 32) & 0xffff) / CGFloat(UInt16.max)
-        }
-
-        for _ in 0..<150 {
-            let x = noteRect.minX + 28 + nextUnit() * (noteRect.width - 56)
-            let y = noteRect.minY + 32 + nextUnit() * (noteRect.height - topBarHeight - 76)
-            let width = 4 + nextUnit() * 14
-            let alpha = 0.025 + nextUnit() * 0.035
-
-            NSColor(calibratedWhite: 0.58, alpha: alpha).setFill()
-            NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: 1), xRadius: 0.5, yRadius: 0.5).fill()
-        }
-
-        let lines = [
-            NSRect(x: noteRect.minX + 92, y: noteRect.minY + 570, width: 510, height: 14),
-            NSRect(x: noteRect.minX + 92, y: noteRect.minY + 486, width: 660, height: 14),
-            NSRect(x: noteRect.minX + 92, y: noteRect.minY + 402, width: 398, height: 14)
-        ]
-
-        for line in lines {
-            NSColor(calibratedRed: 0.45, green: 0.42, blue: 0.24, alpha: 0.36).setFill()
-            NSBezierPath(roundedRect: line, xRadius: 1.5, yRadius: 1.5).fill()
-        }
-    }
-}
-
+// The selected artwork is stored in app-icon-source-1024.png.
+// Regenerate the size variants from it without replacing the design.
 func resizeSource(to slot: IconSlot) throws {
     guard let source = NSImage(contentsOf: sourcePath) else {
         throw NSError(
@@ -193,7 +109,6 @@ func writeCatalogMetadata() throws {
     try data.write(to: appIconSet.appendingPathComponent("Contents.json"))
 }
 
-try drawSourceIcon()
 for slot in slots {
     try resizeSource(to: slot)
 }

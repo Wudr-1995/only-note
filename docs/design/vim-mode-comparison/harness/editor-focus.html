@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>focus ring treatments</title>
+<!-- Real editor stylesheet + real CodeMirror bundle. -->
+<link rel="stylesheet" href="editor.css">
+<style>
+  html { --sticky-font-size: 13px; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #F0EFEC;
+    color: #1d1c1a;
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  }
+  h1 { margin: 0 0 4px; font-size: 15px; }
+  .note { margin: 0 0 18px; font-size: 13px; color: #6b6a67; max-width: 720px; }
+  .grid {
+    display: grid;
+    grid-template-columns: 86px repeat(4, 220px);
+    gap: 18px 18px;
+    align-items: start;
+  }
+  .rowlabel { font-size: 11.5px; color: #6b6a67; padding-top: 8px; }
+  .rowlabel b { display: block; color: #1d1c1a; }
+  .rowlabel .swatch {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    vertical-align: -1px; margin-right: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.14);
+  }
+  /* 一张 220×160 的便签：上方 28pt 工具栏（留空），下面 132pt 内容区。 */
+  .sticky {
+    width: 220px;
+    height: 160px;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0,0,0,.20), 0 0 0 1px rgba(0,0,0,.10);
+    display: flex;
+    flex-direction: column;
+  }
+  .bar { height: 28px; flex: 0 0 28px; display: flex; align-items: center; gap: 5px; padding: 0 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .chip {
+    margin-left: auto; width: 24px; height: 16px; border-radius: 3px;
+    background: #0A60FF; color: #fff; font: 700 10px/16px ui-monospace, Menlo, monospace;
+    text-align: center;
+  }
+  .paper { flex: 1 1 auto; }
+  .paper .sticky-editor { width: 220px; height: 132px; }
+  .cap { margin-top: 7px; font-size: 11px; line-height: 1.45; color: #6b6a67; }
+  .cap b { display: block; font-size: 11.5px; color: #1d1c1a; }
+  .num { font-family: ui-monospace, Menlo, monospace; }
+  .head { font-size: 11px; color: #6b6a67; }
+  .head b { display: block; font-size: 11.5px; color: #1d1c1a; font-weight: 600; }
+
+  /* 三种焦点环处理。页面里直接给 .cm-editor 加 class，不依赖 :focus，
+     这样同一屏上三种能同时显示。 */
+  .ring-now .cm-editor {
+    box-shadow:
+      inset 0 0 0 1px rgba(10, 96, 255, 0.22),
+      inset 0 0 0 4px rgba(10, 96, 255, 0.06);
+  }
+  .ring-none .cm-editor { box-shadow: none; }
+  .ring-ink .cm-editor { box-shadow: inset 0 0 0 1px rgba(24, 22, 18, 0.12); }
+  .ring-ink2 .cm-editor { box-shadow: inset 0 0 0 1px rgba(24, 22, 18, 0.20); }
+
+  .paper .cm-fat-cursor { display: none; }
+</style>
+</head>
+<body>
+<h1>焦点环的三种处理</h1>
+<p class="note">同一张 220×160 便签、同一段内容、同一个深蓝 VIM 芯片，只换内容区焦点环。<strong>环的对比度是相对纸色量的</strong>：现状蓝环 1.31:1，墨线 1.10:1，完全去掉则没有边界。</p>
+<div class="grid" id="grid"></div>
+
+<script src="codemirror.bundle.js"></script>
+<script>
+  const doc = '# 10 月路线图\n- [ ] 存储迁移上线\n- [x] VIM 模式状态条\n- [ ] 搜索面板加筛选';
+
+  const COLS = [
+    { cls: 'ring-now',  name: 'A 现状蓝环', desc: '1px 蓝 .22 + 4px 蓝 .06 光晕', ring: '1.31:1' },
+    { cls: 'ring-none', name: 'B 完全去掉', desc: '只靠光标和芯片表示焦点', ring: '无' },
+    { cls: 'ring-ink',  name: 'C 墨线 .12', desc: '很淡，几乎等于没有', ring: '1.10:1' },
+    { cls: 'ring-ink2', name: 'D 墨线 .20', desc: '看得见一道纸边，不抢戏', ring: '1.24:1' },
+  ];
+  const ROWS = [
+    { name: '蓝底便笺', hex: '#C2E0FF' },
+    { name: '黄底便笺', hex: '#FFF2C2' },
+    { name: '灰底便笺', hex: '#DBDBDB' },
+  ];
+
+  const grid = document.getElementById('grid');
+  const head = document.createElement('div');
+  head.className = 'head';
+  head.textContent = '底色 / 焦点环';
+  grid.appendChild(head);
+  for (const c of COLS) {
+    const h = document.createElement('div');
+    h.className = 'head';
+    h.innerHTML = '<b>' + c.name + '</b>' + c.desc + '<br>环对纸色 <span class="num">' + c.ring + '</span>';
+    grid.appendChild(h);
+  }
+
+  for (const row of ROWS) {
+    const rl = document.createElement('div');
+    rl.className = 'rowlabel';
+    rl.innerHTML = '<b><span class="swatch" style="background:' + row.hex + '"></span>' + row.name + '</b><span class="num">' + row.hex + '</span>';
+    grid.appendChild(rl);
+
+    for (const col of COLS) {
+      const cell = document.createElement('div');
+      const sticky = document.createElement('div');
+      sticky.className = 'sticky';
+      sticky.style.setProperty('--sticky-background', row.hex);
+
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.background = row.hex;
+      bar.innerHTML = '<span class="dot" style="background:rgba(0,0,0,.28)"></span>'
+        + '<span class="dot" style="background:rgba(0,0,0,.18)"></span>'
+        + '<span class="chip">N</span>';
+      sticky.appendChild(bar);
+
+      const paper = document.createElement('div');
+      paper.className = 'paper';
+      const editor = document.createElement('div');
+      editor.className = 'sticky-editor ' + col.cls;
+      paper.appendChild(editor);
+      sticky.appendChild(paper);
+
+      cell.appendChild(sticky);
+      const cap = document.createElement('div');
+      cap.className = 'cap';
+      cap.innerHTML = '<b>' + col.name + '</b>' + col.desc;
+      cell.appendChild(cap);
+      grid.appendChild(cell);
+
+      window.__editorBoot(editor, doc);
+    }
+  }
+
+  // 把三种环都挂上去（不依赖真实焦点），并按行取一个编辑器聚焦做对照。
+  setTimeout(() => {
+    const editors = Array.from(document.querySelectorAll('.cm-editor'));
+    editors.forEach((e) => e.classList.add('cm-focused'));
+    const first = document.querySelector('.cm-content');
+    if (first) first.focus();
+    setTimeout(() => {
+      document.title = 'cells=' + editors.length;
+    }, 300);
+  }, 400);
+</script>
+</body>
+</html>

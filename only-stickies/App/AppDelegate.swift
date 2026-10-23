@@ -16,7 +16,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let store: NoteStore
         do {
-            store = try NoteStore(rootURL: storageURL)
+            // 老库没有 fontSize 字段，解码时用当时那份全局值顶上，
+            // 已有便签的字号才不会在升级后跳掉。
+            store = try NoteStore(
+                rootURL: storageURL,
+                legacyFontSize: SettingsStore.shared.newStickyFontSize
+            )
         } catch {
             NSLog("Failed to init NoteStore: \(error)")
             return
@@ -52,6 +57,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false   // keep app running when all windows close
+    }
+
+    /// 存储位置变了之后重新装载 —— 不用重启 App。
+    ///
+    /// 以前换目录只能让用户重启，重启前开着的那几张便签会直接消失，
+    /// 而且重启后从新位置重新打开，路径一变就断一次。
+    func reloadStorage() {
+        let resolved = SettingsStore.shared.resolveStorageBookmark()
+        let storageURL = resolved ?? SettingsStore.shared.notesRootURL
+        if resolved != nil {
+            _ = storageURL.startAccessingSecurityScopedResource()
+        }
+        do {
+            let store = try NoteStore(
+                rootURL: storageURL,
+                legacyFontSize: SettingsStore.shared.newStickyFontSize
+            )
+            windowManager?.reload(store: store)
+        } catch {
+            NSLog("Failed to reload storage: \(error)")
+        }
     }
 
     static func buildMainMenu(
@@ -145,13 +171,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 320),
+            // 尺寸必须跟 SettingsView 的 .frame 一致 —— 窗口不可缩放，
+            // 矮一点底部会被裁掉。
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 380),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         window.title = "Settings"
-        window.contentView = NSHostingView(rootView: SettingsView())
+        window.contentView = NSHostingView(rootView: SettingsView { [weak self] in
+            self?.reloadStorage()
+        })
         window.delegate = self
         window.center()
         window.makeKeyAndOrderFront(nil)

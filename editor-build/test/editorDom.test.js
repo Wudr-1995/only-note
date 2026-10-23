@@ -7,6 +7,7 @@ import { createEditor } from '../src/boot.js';
 import { createHostBridge } from '../src/hostBridge.js';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { runScopeHandlers } from '@codemirror/view';
+import { undo, redo } from '@codemirror/commands';
 
 function installDom() {
   const dom = new JSDOM('<!doctype html><div id="editor"></div>');
@@ -93,6 +94,56 @@ async function createTestEditorWithMessages(doc, selection = doc.length) {
   await new Promise((resolve) => setTimeout(resolve, 20));
   return { controller, messages };
 }
+
+test('deleting an ordered row renumbers siblings and undo restores the complete edit', async () => {
+  const doc = '1. one\n2. two\n3. three';
+  const { view } = await createTestEditor(doc);
+  view.dispatch({ changes: { from: 0, to: 7 }, selection: { anchor: 0 }, userEvent: 'delete.selection' });
+  assert.equal(view.state.doc.toString(), '1. two\n2. three');
+  assert.equal(view.state.selection.main.from, 0);
+  assert.equal(undo(view), true);
+  assert.equal(view.state.doc.toString(), doc);
+  assert.equal(redo(view), true);
+  assert.equal(view.state.doc.toString(), '1. two\n2. three');
+});
+
+test('Backspace deleting several selected rows renumbers the remaining ordered list', async () => {
+  const doc = '1. one\n2. two\n3. three\n4. four\n5. five';
+  const from = doc.indexOf('2. two');
+  const to = doc.indexOf('4. four');
+  const { view } = await createTestEditor(doc, { anchor: from, head: to });
+  assert.equal(await pressEditorKey(view, 'Backspace'), true);
+  assert.equal(view.state.doc.toString(), '1. one\n2. four\n3. five');
+  assert.equal(view.state.selection.main.from, from);
+});
+
+test('deleting nested rows renumbers letters and roman numerals without altering other lists', async () => {
+  for (const [doc, removed, expected] of [
+    ['1. parent\n  a. one\n  b. two\n  c. three\n2. next', '  a. one\n', '1. parent\n  a. two\n  b. three\n2. next'],
+    ['1. parent\n  a. child\n    i. one\n    ii. two\n    iii. three\n    iv. four\n2. next', '    ii. two\n', '1. parent\n  a. child\n    i. one\n    ii. three\n    iii. four\n2. next'],
+  ]) {
+    const suffix = '\n\n7. unrelated\n8. list';
+    const { view } = await createTestEditor(doc + suffix);
+    const from = doc.indexOf(removed);
+    view.dispatch({ changes: { from, to: from + removed.length }, userEvent: 'delete.selection' });
+    assert.equal(view.state.doc.toString(), expected + suffix);
+  }
+});
+
+test('deleting ordinary text or externally replacing notes does not renumber lists', async () => {
+  const { view, setText } = await createTestEditor('7. item\n8. next');
+  view.dispatch({ changes: { from: 3, to: 4 }, userEvent: 'delete.backward' });
+  assert.equal(view.state.doc.toString(), '7. tem\n8. next');
+  setText('4. imported\n5. list');
+  assert.equal(view.state.doc.toString(), '4. imported\n5. list');
+});
+
+test('deleting rows inside fenced code preserves literal numbering', async () => {
+  const doc = '```\n1. one\n2. two\n3. three\n```';
+  const { view } = await createTestEditor(doc);
+  view.dispatch({ changes: { from: 4, to: 11 }, userEvent: 'delete.selection' });
+  assert.equal(view.state.doc.toString(), '```\n2. two\n3. three\n```');
+});
 
 test('fenced code hides opening fence and language when cursor is on closing fence line', async () => {
   const fence = '```';

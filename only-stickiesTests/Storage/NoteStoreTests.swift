@@ -17,6 +17,53 @@ final class NoteStoreTests: XCTestCase {
         XCTAssertTrue(db.notes.isEmpty)
     }
 
+    /// 升级兼容：老库里没有 fontSize 字段。
+    ///
+    /// 老版本把字号存在全局，老便签自己没有。解码时要沿用当时那份全局值，
+    /// 否则升级之后已有便签的字号会跳回默认。
+    func testLoadsLegacyDatabaseUsingTheFontSizeFallback() throws {
+        let noteID = UUID()
+        let json = """
+        {
+          "schemaVersion": 1,
+          "notes": {
+            "\(noteID.uuidString)": {
+              "id": "\(noteID.uuidString)",
+              "color": "yellow",
+              "frame": { "origin": [0, 0], "size": [220, 160] },
+              "pinned": false,
+              "createdAt": "1970-01-01T00:00:00Z",
+              "modifiedAt": "1970-01-01T00:00:00Z"
+            }
+          }
+        }
+        """
+        try json.write(to: store.dbURL, atomically: true, encoding: .utf8)
+
+        let legacyStore = try NoteStore(rootURL: storage.url, legacyFontSize: 19)
+        let db = try legacyStore.loadDatabase()
+
+        XCTAssertEqual(db.notes[noteID.uuidString]?.fontSize, 19)
+    }
+
+    /// 存储规模：几条便签 + 占多少磁盘。
+    func testStorageStatsCountsNotesAndBytes() throws {
+        let id = UUID()
+        try store.writeNote(id: id, body: "hello")
+        var db = try store.loadDatabase()
+        db.notes[id.uuidString] = Note(
+            id: id, color: .yellow, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        try store.saveDatabase(db)
+
+        let stats = store.storageStats()
+
+        XCTAssertEqual(stats.noteCount, 1)
+        XCTAssertGreaterThan(stats.byteCount, 0)
+        XCTAssertTrue(stats.summary.contains("1 sticky"))
+    }
+
     func testSaveAndLoadRoundTrip() throws {
         var db = Database()
         let id = UUID()

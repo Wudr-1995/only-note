@@ -1,87 +1,244 @@
 import SwiftUI
 import AppKit
 
-struct SettingsView: View {
-    @AppStorage("defaultColor") private var defaultColorRaw: String = NoteColor.yellow.rawValue
-    @AppStorage("defaultFontSize") private var defaultFontSize: Double = 13.0
-    @State private var notesPath: String = ""
-    @State private var usesDefaultStorage = true
+/// 设置窗口的 tab。
+enum SettingsTab: String, Hashable, CaseIterable {
+    case general
+    case appearance
+}
 
-    var body: some View {
-        TabView {
-            generalTab.tabItem { Label("General", systemImage: "gear") }
-            appearanceTab.tabItem { Label("Appearance", systemImage: "paintbrush") }
-        }
-        .frame(width: 560, height: 320)
-        .onAppear {
-            refreshSettingsState()
-            defaultFontSize = SettingsStore.shared.defaultFontSize
-        }
+/// 设置窗口。
+///
+/// 两个 tab 用**同一套骨架**（VStack + 24pt 左边距 + headline 小标题），
+/// 不用 `Form` —— SwiftUI 的 `Form` 在 macOS 上会把短内容整体居中，
+/// Appearance tab 顶部会凭空空出 100 多 pt（见
+/// `docs/design/motion-review/tools/settings-layout-probe.swift`）。
+struct SettingsView: View {
+    /// 存储位置变了之后重新装载 App。
+    /// AppDelegate 注入；测试里默认什么都不做。
+    var onStorageChanged: () -> Void = {}
+
+    @AppStorage("defaultColor") private var defaultColorRaw: String = NoteColor.yellow.rawValue
+    /// 新便签的初始字号。字号本身是 per-note 的，见 `Note.fontSize`。
+    @AppStorage("defaultFontSize") private var newStickyFontSize: Double = NoteFontSize.defaultValue
+
+    @State private var selectedTab: SettingsTab
+    @State private var storageURL: URL
+    @State private var usesDefaultStorage: Bool
+    @State private var stats = StorageStats(noteCount: 0, byteCount: 0)
+
+    init(initialTab: SettingsTab = .general, onStorageChanged: @escaping () -> Void = {}) {
+        self.onStorageChanged = onStorageChanged
+        // 初始值直接从 store 取 —— 留 true 会让第一帧闪一下「Default Location」。
+        let store = SettingsStore.shared
+        _selectedTab = State(initialValue: initialTab)
+        _storageURL = State(initialValue: store.currentStorageURL)
+        _usesDefaultStorage = State(initialValue: store.usesDefaultStorageURL)
     }
 
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            generalTab.tabItem { Label("General", systemImage: "gear") }
+                .tag(SettingsTab.general)
+            appearanceTab.tabItem { Label("Appearance", systemImage: "paintbrush") }
+                .tag(SettingsTab.appearance)
+        }
+        .frame(width: 560, height: 380)
+        .onAppear { refreshStorageState() }
+    }
+
+    // MARK: - General
+
     private var generalTab: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Storage")
-                    .font(.headline)
-                Text(usesDefaultStorage ? "Default Location" : "Custom Location")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text(notesPath)
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 8) {
-                    Button("Change…") { pickStorageFolder() }
-                    Button("Reveal in Finder") { revealStorageFolder() }
-                    Button("Export Backup…") { exportBackup() }
-                    Button("Use Default") { useDefaultStorageFolder() }
-                        .disabled(usesDefaultStorage)
-                }
-
-                Text("Stickies are saved in db.json and notes/*.md under this folder.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            storageSection
+                .padding(.bottom, 20)
+            Divider().padding(.bottom, 18)
+            shortcutsSection
+                .padding(.bottom, 20)
+            Divider().padding(.bottom, 18)
+            aboutSection
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
-        .padding(.top, 28)
+        .padding(.top, 24)
         .padding(.bottom, 20)
     }
 
-    private var appearanceTab: some View {
-        Form {
-            Section("Default Sticky Color") {
-                Picker("Color", selection: $defaultColorRaw) {
-                    ForEach(NoteColor.allCases, id: \.rawValue) { color in
-                        Text(color.rawValue.capitalized).tag(color.rawValue)
-                    }
-                }
-                .labelsHidden()
+    private var storageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Storage").font(.headline)
+            storageLocation
+            storageButtons
+        }
+    }
+
+    /// 当前位置：人话名字 + 完整路径 + 规模。
+    ///
+    /// 光给路径没用 —— `com~apple~CloudDocs` 是 iCloud Drive 的内部
+    /// 实现名，用户不认识。名字给一行，路径给另一行。
+    private var storageLocation: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: StorageLocation.symbolName(for: storageURL))
+                    .foregroundStyle(.secondary)
+                Text(StorageLocation.displayName(for: storageURL, isDefault: usesDefaultStorage))
+                    .font(.body.weight(.medium))
             }
-            Section("Default Font Size") {
-                HStack {
-                    Slider(value: $defaultFontSize, in: 10...20, step: 1)
-                    Text("\(Int(defaultFontSize)) pt")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, alignment: .trailing)
-                }
-            }
-            Text("New stickies use these defaults. Existing stickies keep their own state.")
+            Text(storageURL.path)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(storageURL.path)
+            Text(stats.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .padding(20)
     }
+
+    /// 按钮分层：主操作突出，只读操作次之，"回到默认"是弱化的重置动作。
+    private var storageButtons: some View {
+        HStack(spacing: 8) {
+            Button("Change…") { pickStorageFolder() }
+                .buttonStyle(.borderedProminent)
+            Button("Reveal in Finder") { revealStorageFolder() }
+            Button("Export Backup…") { exportBackup() }
+            Spacer(minLength: 12)
+            Button("Use Default") { useDefaultStorageFolder() }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .disabled(usesDefaultStorage)
+        }
+    }
+
+    private var shortcutsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Shortcuts").font(.headline)
+            shortcutRow("New sticky", "⌘⇧N")
+            shortcutRow("Next / previous sticky", "⌘` / ⌘⇧`")
+            shortcutRow("Source mode", "⌘E")
+            shortcutRow("Increase / decrease font size", "⌘+ / ⌘-")
+        }
+    }
+
+    private func shortcutRow(_ title: String, _ keys: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(keys)
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var aboutSection: some View {
+        HStack {
+            Text("only-stickies \(appVersion)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+    }
+
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        let build = info?["CFBundleVersion"] as? String ?? "1"
+        return "\(version) (\(build))"
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            newStickyPreview
+                .padding(.bottom, 22)
+            colorSection
+                .padding(.bottom, 20)
+            Divider().padding(.bottom, 18)
+            fontSizeSection
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 20)
+    }
+
+    /// 新便签长什么样：纸色取当前选的颜色，字号取当前的字号。
+    private var newStickyPreview: some View {
+        let color = NoteColor(rawValue: defaultColorRaw) ?? .yellow
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 2) {
+                Text("Aa")
+                    .font(.system(size: newStickyFontSize))
+                    .foregroundStyle(Color(nsColor: SettingsView.paperInk))
+                Text("Aa")
+                    .font(.system(size: max(newStickyFontSize * 0.62, 9)))
+                    .foregroundStyle(Color(nsColor: SettingsView.paperInk).opacity(0.55))
+            }
+            .frame(width: 132, height: 68)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(nsColor: NoteColorBridge.nsColor(for: color)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color(nsColor: SettingsView.paperInk).opacity(0.12), lineWidth: 1)
+            )
+
+            Text("New stickies look like this.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityLabel("New sticky preview")
+    }
+
+    private var colorSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Default Sticky Color").font(.headline)
+            HStack(spacing: 10) {
+                ForEach(NoteColor.allCases, id: \.rawValue) { color in
+                    ColorSwatch(
+                        color: color,
+                        isSelected: color.rawValue == defaultColorRaw
+                    ) {
+                        defaultColorRaw = color.rawValue
+                    }
+                }
+            }
+            Text("New stickies start in this colour. Existing stickies keep theirs.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var fontSizeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Default Font Size").font(.headline)
+            HStack(spacing: 12) {
+                // 连续滑块（不给 step）—— macOS 上带 step 的滑块会在轨道下面
+                // 画一排刻度点，10...20 就是 11 个点，太脏。取整在绑定里做。
+                Slider(
+                    value: Binding(
+                        get: { newStickyFontSize },
+                        set: { newStickyFontSize = $0.rounded() }
+                    ),
+                    in: NoteFontSize.range
+                )
+                Text("\(Int(newStickyFontSize)) px")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 38, alignment: .trailing)
+            }
+            Text("New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Storage actions
 
     private func pickStorageFolder() {
         let panel = NSOpenPanel()
@@ -98,14 +255,16 @@ struct SettingsView: View {
         case .moveExisting:
             do {
                 try SettingsActions.moveStorage(to: url)
-                refreshSettingsState()
+                refreshStorageState()
+                onStorageChanged()
                 showStorageMoveNotice()
             } catch {
                 showStorageMoveError(error)
             }
         case .useOnly:
             SettingsActions.changeStorage(to: url)
-            refreshSettingsState()
+            refreshStorageState()
+            onStorageChanged()
             showStorageChangeNotice()
         case .cancel:
             break
@@ -120,7 +279,8 @@ struct SettingsView: View {
 
     private func useDefaultStorageFolder() {
         SettingsActions.useDefaultStorage()
-        refreshSettingsState()
+        refreshStorageState()
+        onStorageChanged()
     }
 
     private func exportBackup() {
@@ -130,7 +290,7 @@ struct SettingsView: View {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Export"
-        panel.message = "Choose a folder for the backup."
+        panel.message = "Choose a folder. A single .zip with all your stickies will be saved there."
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -142,10 +302,18 @@ struct SettingsView: View {
         }
     }
 
-    private func refreshSettingsState() {
+    private func refreshStorageState() {
         let store = SettingsStore.shared
-        notesPath = store.currentStorageURL.path
+        storageURL = store.currentStorageURL
         usesDefaultStorage = store.usesDefaultStorageURL
+        let url = storageURL
+        // 量目录大小要遍历文件，别卡在主线程上。
+        DispatchQueue.global(qos: .userInitiated).async {
+            let measured = StorageStats.measure(rootURL: url)
+            DispatchQueue.main.async {
+                stats = measured
+            }
+        }
     }
 
     private func showStorageChangeNotice() {
@@ -181,7 +349,7 @@ struct SettingsView: View {
         let alert = NSAlert()
         alert.messageText = "Storage moved"
         alert.informativeText =
-            "Existing stickies were copied to the new location. The old storage folder was left in place. Restart only-stickies to load stickies from the new folder."
+            "Your stickies were copied to the new location and are now open from there. The old folder was left in place."
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -198,7 +366,7 @@ struct SettingsView: View {
     private func showBackupNotice(backupURL: URL) {
         let alert = NSAlert()
         alert.messageText = "Backup exported"
-        alert.informativeText = backupURL.path
+        alert.informativeText = "\(backupURL.lastPathComponent)\n\n\(backupURL.path)"
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -208,6 +376,47 @@ struct SettingsView: View {
         let alert = NSAlert(error: error)
         alert.messageText = "Unable to export backup"
         alert.runModal()
+    }
+
+    /// 纸上的墨色。
+    ///
+    /// 固定值，不跟系统外观走：便签纸永远是浅色的，暗色外观下用系统
+    /// label 色会变成白字压浅纸，看不清。
+    static let paperInk = NSColor(srgbRed: 24 / 255, green: 22 / 255, blue: 18 / 255, alpha: 1)
+}
+
+/// 颜色色块。
+///
+/// 七色 pastel 是这个 app 的品牌资产，设置里只给一个写着 "Blue" 的
+/// popup 认不出来 —— 一排色块一眼就认得。
+private struct ColorSwatch: View {
+    let color: NoteColor
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: NoteColorBridge.nsColor(for: color)))
+                .frame(width: 32, height: 32)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(
+                            isSelected ? Color.accentColor : Color.primary.opacity(0.14),
+                            lineWidth: isSelected ? 2.5 : 1
+                        )
+                )
+                .overlay(
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(nsColor: SettingsView.paperInk))
+                        .opacity(isSelected ? 0.85 : 0)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(color.rawValue.capitalized)
+        .accessibilityLabel(color.rawValue.capitalized)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 
@@ -219,7 +428,7 @@ enum StorageChangeMode {
 
 enum SettingsActions {
     static let storageChangeNotice =
-        "Existing stickies are not moved or deleted. Restart only-stickies to load stickies from the new folder."
+        "Your stickies are not moved or deleted. only-stickies is now reading from the new folder."
 
     static func changeStorage(to url: URL, settings: SettingsStore = .shared) {
         settings.saveStorageBookmark(url)
@@ -236,6 +445,10 @@ enum SettingsActions {
         settings.clearStorageBookmark()
     }
 
+    /// 导出备份：一个 .zip 文件。
+    ///
+    /// 以前导出的是一个散落的文件夹（`only-stickies-backup-时间戳/`），
+    /// 用户拿到手是一堆散文件。"导出"应该给一个文件。
     static func exportBackup(
         to destinationDirectory: URL,
         settings: SettingsStore = .shared,
@@ -244,32 +457,55 @@ enum SettingsActions {
         let sourceURL = settings.currentStorageURL
         let backupURL = uniqueBackupURL(in: destinationDirectory, date: date)
 
-        try FileManager.default.createDirectory(at: backupURL, withIntermediateDirectories: true)
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("only-stickies-backup-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
 
-        let dbSource = sourceURL.appendingPathComponent("db.json")
-        let dbDestination = backupURL.appendingPathComponent("db.json")
-        if FileManager.default.fileExists(atPath: dbSource.path) {
-            try FileManager.default.copyItem(at: dbSource, to: dbDestination)
-        } else {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(Database())
-            try data.write(to: dbDestination, options: .atomic)
-        }
+        try copyIfExists(from: sourceURL.appendingPathComponent("db.json"),
+                         to: staging.appendingPathComponent("db.json"))
+        try copyIfExists(from: sourceURL.appendingPathComponent("notes"),
+                         to: staging.appendingPathComponent("notes"))
+        try copyIfExists(from: sourceURL.appendingPathComponent("assets"),
+                         to: staging.appendingPathComponent("assets"))
 
-        let notesSource = sourceURL.appendingPathComponent("notes")
-        let notesDestination = backupURL.appendingPathComponent("notes")
-        if FileManager.default.fileExists(atPath: notesSource.path) {
-            try FileManager.default.copyItem(at: notesSource, to: notesDestination)
-        } else {
-            try FileManager.default.createDirectory(
-                at: notesDestination,
-                withIntermediateDirectories: true
-            )
-        }
-
+        try zip(staging, to: backupURL)
         return backupURL
+    }
+
+    private static func copyIfExists(from source: URL, to destination: URL) throws {
+        guard FileManager.default.fileExists(atPath: source.path) else { return }
+        try FileManager.default.copyItem(at: source, to: destination)
+    }
+
+    /// 把目录打成一个 zip。
+    ///
+    /// 用 `NSFileCoordinator` 的 `.forUploading` —— 系统自带的打包方式，
+    /// 不用外部命令。打不成就退回成文件夹，至少数据是全的。
+    private static func zip(_ directory: URL, to destination: URL) throws {
+        var coordinatorError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(
+            readingItemAt: directory,
+            options: [.forUploading],
+            error: &coordinatorError
+        ) { archiveURL in
+            do {
+                try FileManager.default.copyItem(at: archiveURL, to: destination)
+            } catch {
+                copyError = error
+            }
+        }
+        if let coordinatorError {
+            NSLog("Backup zip failed: \(coordinatorError)")
+        }
+        if let copyError {
+            NSLog("Backup zip copy failed: \(copyError)")
+        }
+        if !FileManager.default.fileExists(atPath: destination.path) {
+            // 打不成 zip 就给文件夹，不要让用户什么都拿不到。
+            try FileManager.default.copyItem(at: directory, to: destination)
+        }
     }
 
     private static func uniqueBackupURL(in directory: URL, date: Date) -> URL {
@@ -279,10 +515,12 @@ enum SettingsActions {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
 
         let baseName = "only-stickies-backup-\(formatter.string(from: date))"
-        var candidate = directory.appendingPathComponent(baseName)
+        var candidate = directory.appendingPathComponent(baseName).appendingPathExtension("zip")
         var index = 1
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(baseName)-\(index)")
+            candidate = directory
+                .appendingPathComponent("\(baseName)-\(index)")
+                .appendingPathExtension("zip")
             index += 1
         }
         return candidate

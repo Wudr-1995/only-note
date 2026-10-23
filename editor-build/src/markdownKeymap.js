@@ -20,7 +20,7 @@ export const markdownKeymap = [
   { key: 'Mod-Shift-b', run: toggleBold },
   { key: 'Mod-i', run: toggleItalic },
   { key: 'Mod-Shift-i', run: toggleItalic },
-  { key: 'Mod-`', run: toggleInlineCode },
+  { key: 'Mod-Alt-`', run: toggleInlineCode },
   { key: 'Mod-k', run: insertLink },
   { key: 'Mod-Shift-k', run: insertLink },
   { key: 'Mod-Alt-1', run: toggleHeading(1) },

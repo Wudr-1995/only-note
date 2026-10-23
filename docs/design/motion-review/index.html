@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>only-stickies · 动效审视</title>
+<style>
+  :root {
+    --ink: #181612;
+    --ink-55: rgba(24,22,18,.64);
+    --ink-38: rgba(24,22,18,.62);
+    --ink-12: rgba(24,22,18,.12);
+    --accent: #0A60FF;
+    --canvas: #EDEBE8;
+    --card: #FFFFFF;
+    --paper-yellow: #FFF2C2;
+    --paper-blue: #C2E0FF;
+    --paper-pink: #FFD9E0;
+    --paper-green: #CFF5C9;
+    --paper-purple: #DED1FF;
+    --paper-orange: #FFD4B0;
+    --paper-gray: #DBDBDB;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 32px 80px;
+    background: var(--canvas);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  h1 { font-size: 24px; font-weight: 640; letter-spacing: -.01em; margin: 0 0 6px; }
+  .lede { color: var(--ink-55); margin: 0 0 32px; font-size: 15px; max-width: 50ch; }
+  .lede b { color: var(--ink); font-weight: 600; }
+
+  h2 {
+    font-size: 13px; font-weight: 620; letter-spacing: .04em;
+    color: var(--ink-38); text-transform: uppercase;
+    margin: 48px 0 16px; padding-bottom: 10px;
+    border-bottom: 1px solid var(--ink-12);
+  }
+  h3 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+
+  /* ---- 统计条 ---- */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--ink-12); border: 1px solid var(--ink-12); border-radius: 8px; overflow: hidden; }
+  .stat { background: var(--card); padding: 16px 18px; }
+  .stat .n { font-size: 26px; font-weight: 640; letter-spacing: -.02em; line-height: 1.1; }
+  .stat .n.zero { color: #C2410C; }
+  .stat .n.good { color: #15803D; }
+  .stat .k { font-size: 13px; color: var(--ink-55); margin-top: 2px; }
+
+  /* ---- 表格 ---- */
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--ink-12); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--ink-12); vertical-align: top; font-size: 13px; }
+  th { font-size: 11px; font-weight: 620; color: var(--ink-38); text-transform: uppercase; letter-spacing: .04em; background: #FAF9F8; }
+  tr:last-child td { border-bottom: none; }
+  td.idx { color: var(--ink-38); font-variant-numeric: tabular-nums; width: 30px; }
+  td.ctl { font-weight: 560; white-space: nowrap; }
+  td.now { color: var(--ink-55); }
+  td.now b { color: #C2410C; font-weight: 560; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 560; padding: 1px 7px; border-radius: 20px; white-space: nowrap; }
+  .tag.do { background: #DCFCE7; color: #15803D; }
+  .tag.fix { background: #FEF3C7; color: #B45309; }
+  .tag.no { background: #F1F0EE; color: var(--ink-55); }
+  .tag.sys { background: #E0E7FF; color: #4338CA; }
+
+  /* ---- 对比行 ---- */
+  .case { padding: 22px 0 26px; margin-bottom: 8px; border-top: 1px solid var(--ink-12); }
+  .case-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; padding-top: 4px; }
+  .case-head .sub { color: var(--ink-55); font-size: 13px; }
+  .spec { color: var(--ink-55); font-size: 13px; margin: 0 0 16px; max-width: 60ch; }
+  .spec code { background: #F1F0EE; padding: 1px 5px; border-radius: 4px; font-size: 11px; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .pane { border: 1px solid var(--ink-12); border-radius: 8px; overflow: hidden; }
+  .pane > .cap { font-size: 11px; font-weight: 620; letter-spacing: .04em; padding: 7px 12px; background: #FAF9F8; border-bottom: 1px solid var(--ink-12); color: var(--ink-55); display: flex; justify-content: space-between; align-items: center; }
+  .pane.now > .cap { color: #C2410C; }
+  .pane.next > .cap { color: #15803D; }
+  .stage { padding: 22px; display: grid; place-items: center; min-height: 96px; background: #FBFAF9; }
+  .trigger { font: inherit; font-size: 12px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--ink-12); background: var(--card); color: var(--ink-55); cursor: pointer; }
+  .trigger:hover { background: #F5F4F2; color: var(--ink); }
+
+  /* ---- 工具栏条：按 App 里的真实坐标绝对定位 ---- */
+  /* App 布局（220pt 宽）：红点 10–22 / 黄点 30–42 / 芯片 78–102 / pin 112–134 */
+  /*                              / 颜色 138–160 / 字体 164–186 / 更多 190–212 */
+  .traffic { width: 12px; height: 12px; border-radius: 6px; border: 0.5px solid; }
+  .t-red { background: #FF5F57; border-color: #E0443E; }
+  .t-yellow { background: #FEBC2E; border-color: #DEA123; }
+  .toolbar-strip { position: relative; width: 220px; height: 28px; border-radius: 5px; overflow: hidden; }
+  .toolbar-strip .traffic { position: absolute; top: 8px; }
+  .toolbar-strip .t-red { left: 10px; }
+  .toolbar-strip .t-yellow { left: 30px; }
+  .toolbar-strip .iconbtn { position: absolute; top: 3px; width: 22px; height: 22px; display: grid; place-items: center; background: none; border: 0; padding: 0; cursor: pointer; }
+  .toolbar-strip .iconbtn img { width: 22px; height: 22px; display: block; }
+  .toolbar-strip .iconbtn.i-pin { left: 112px; }
+  .toolbar-strip .iconbtn.i-palette { left: 138px; }
+  .toolbar-strip .iconbtn.i-font { left: 164px; }
+  .toolbar-strip .iconbtn.i-more { left: 190px; }
+  .toolbar-strip .chip { position: absolute; left: 78px; top: 6px; }
+
+  /* ---- 芯片 ---- */
+  .chip { position: relative; width: 24px; height: 16px; border-radius: 3px; border: 1px solid rgba(24,22,18,.50); display: grid; place-items: center; overflow: hidden; }
+  .chip img { width: 11px; height: 11px; }
+  .chip .letter { position: absolute; font: 700 10px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #fff; }
+  .chip.on { background: var(--accent); border-color: transparent; }
+  .chip.on img { opacity: 0; }
+  .chip.on .letter { opacity: 1; }
+
+  /* ---- 小便签 ---- */
+  .mini { width: 220px; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(24,22,18,.10), 0 8px 24px rgba(24,22,18,.08); }
+  .mini-toolbar { height: 28px; display: flex; align-items: center; padding: 0 10px; gap: 8px; }
+  .mini-body { padding: 6px 12px 12px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+  .mini-body p { margin: 0 0 6px; }
+
+  /* ---- 不该动 ---- */
+  .skip { background: var(--card); border: 1px solid var(--ink-12); border-radius: 10px; overflow: hidden; }
+  .skip .row { display: grid; grid-template-columns: 180px 1fr; gap: 16px; padding: 13px 18px; border-bottom: 1px solid var(--ink-12); font-size: 13px; }
+  .skip .row:last-child { border-bottom: none; }
+  .skip .why { color: var(--ink-55); }
+
+  .note { color: var(--ink-55); font-size: 13px; margin-top: 28px; line-height: 1.7; max-width: 60ch; }
+  .note code { background: #E8E6E3; padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>only-stickies · 动效审视</h1>
+  <p class="lede">
+    把便笺里所有能点、能拖、能切的地方过了一遍。结论：<b>现在一个动画都没有</b>——
+    Swift / CSS / JS 三层都搜不到任何一处过渡或动画调用。下面是逐项盘点和每处该做什么、不该做什么。
+  </p>
+
+  <div class="stats">
+    <div class="stat"><div class="n zero">0</div><div class="k">现有动画实现（Swift / CSS / JS 三层）</div></div>
+    <div class="stat"><div class="n">14</div><div class="k">可交互点，全部盘过</div></div>
+    <div class="stat"><div class="n good">6</div><div class="k">建议加动效</div></div>
+    <div class="stat"><div class="n">4</div><div class="k">建议保持不动</div></div>
+  </div>
+
+  <h2>一 · 现状总表</h2>
+  <table>
+    <thead>
+      <tr><th></th><th>交互点</th><th>今天的反馈</th><th>判定</th><th>建议</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="idx">1</td><td class="ctl">关闭（红点）</td><td class="now">hover / press 颜色<b>瞬切</b>，无插值</td><td><span class="tag fix">补过渡</span></td><td>颜色插值 100ms</td></tr>
+      <tr><td class="idx">2</td><td class="ctl">最小化（黄点）</td><td class="now">同上</td><td><span class="tag fix">补过渡</span></td><td>同上</td></tr>
+      <tr><td class="idx">3</td><td class="ctl">VIM 芯片（开 / 关）</td><td class="now">幽灵键盘图标 ↔ 实心蓝 N/I/V，<b>整体硬切</b></td><td><span class="tag do">值得加</span></td><td>底色交叉淡入 160ms + 边框淡出</td></tr>
+      <tr><td class="idx">4</td><td class="ctl">VIM 芯片（模式切换）</td><td class="now">字母 N→I→V <b>硬切</b></td><td><span class="tag do">值得加</span></td><td>淡出淡入 + 1.15× 脉冲</td></tr>
+      <tr><td class="idx">5</td><td class="ctl">置顶（pin）</td><td class="now">tint 灰→蓝<b>瞬切</b>；窗口层级也是瞬切</td><td><span class="tag do">值得加</span></td><td>tint 插值 150ms + 图标下压 2px 回弹</td></tr>
+      <tr><td class="idx">6</td><td class="ctl">颜色（palette）</td><td class="now">菜单弹出<span class="tag sys">系统</span>；换色时整张纸<b>硬切</b></td><td><span class="tag do">值得加</span></td><td>底色交叉淡入 200ms</td></tr>
+      <tr><td class="idx">7</td><td class="ctl">字体（textformat）</td><td class="now">菜单弹出<span class="tag sys">系统</span>；换字体时正文<b>硬切重排</b></td><td><span class="tag fix">可选</span></td><td>正文极短淡化 120ms</td></tr>
+      <tr><td class="idx">8</td><td class="ctl">更多（ellipsis）</td><td class="now">菜单弹出<span class="tag sys">系统</span></td><td><span class="tag no">不用做</span></td><td>NSMenu 自带弹出动画</td></tr>
+      <tr><td class="idx">9</td><td class="ctl">4 个图标按钮的按下</td><td class="now"><b>按住时 0 像素变化</b>（实测），没变暗、没底色</td><td><span class="tag do">最该做</span></td><td>按下图标变暗 + 缩到 0.94</td></tr>
+      <tr><td class="idx">10</td><td class="ctl">折叠 / 展开</td><td class="now">代码写着 <code>animate: true</code>，实测<b>是硬切</b>；而且内容先消失</td><td><span class="tag do">最该做</span></td><td>真高度动画 240ms，内容同步裁切</td></tr>
+      <tr><td class="idx">11</td><td class="ctl">右下缩放抓手</td><td class="now">拖拽跟手，但连 hover 都没有</td><td><span class="tag fix">可选</span></td><td>hover 描边提亮 120ms</td></tr>
+      <tr><td class="idx">12</td><td class="ctl">右键上下文菜单</td><td class="now"><span class="tag sys">系统</span>弹出动画</td><td><span class="tag no">不用做</span></td><td>NSMenu 自带</td></tr>
+      <tr><td class="idx">13</td><td class="ctl">删除流程</td><td class="now">NSAlert<span class="tag sys">系统</span>动画</td><td><span class="tag no">不用做</span></td><td>不可逆操作，加动画反而让人犹豫</td></tr>
+      <tr><td class="idx">14</td><td class="ctl">新建便笺出场</td><td class="now">直接出现</td><td><span class="tag no">不用做</span></td><td>便笺是常驻窗口，反复进出，出场动效会变成噪音</td></tr>
+    </tbody>
+  </table>
+
+  <h2>二 · 逐项对比（现状 vs 建议）</h2>
+
+  <!-- 1. 图标按钮按下 -->
+  <div class="case">
+    <div class="case-head"><h3>1 · 四个图标按钮的按下反馈</h3><span class="sub">pin / 颜色 / 字体 / 更多</span></div>
+    <p class="spec">
+      实测：<code>isBordered = false</code> 的 SF Symbol 按钮，按住时 <b>0 个像素变化</b>；
+      同图形的 <code>isBordered = true</code> 对照组有 269 个像素变化 —— 测法灵敏，所以「没有反馈」是真的。
+      建议：<code>按下 80ms ease-out</code> 图标 opacity 1→0.45、scale→0.94；<code>松开 150ms</code> 弹回。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="press-now">按住试试</span></div>
+        <div class="stage" id="press-now-stage">
+          <div class="toolbar-strip" style="background:var(--paper-yellow)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <button class="iconbtn i-pin" data-press="1"><img src="assets/pin-ink.png" alt=""></button>
+            <button class="iconbtn i-palette" data-press="1"><img src="assets/palette-ink.png" alt=""></button>
+            <button class="iconbtn i-font" data-press="1"><img src="assets/font-ink.png" alt=""></button>
+            <button class="iconbtn i-more" data-press="1"><img src="assets/more-ink.png" alt=""></button>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="press-next">按住试试</span></div>
+        <div class="stage" id="press-next-stage">
+          <div class="toolbar-strip" style="background:var(--paper-yellow)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <button class="iconbtn i-pin" data-press="2"><img src="assets/pin-ink.png" alt=""></button>
+            <button class="iconbtn i-palette" data-press="2"><img src="assets/palette-ink.png" alt=""></button>
+            <button class="iconbtn i-font" data-press="2"><img src="assets/font-ink.png" alt=""></button>
+            <button class="iconbtn i-more" data-press="2"><img src="assets/more-ink.png" alt=""></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 芯片开关 -->
+  <div class="case">
+    <div class="case-head"><h3>2 · VIM 芯片：开 / 关</h3><span class="sub">幽灵键盘图标 ↔ 实心蓝 N</span></div>
+    <p class="spec">
+      建议：底色 <code>transparent → #0A60FF</code> 交叉淡入 <code>160ms</code>，
+      边框淡出，图标 <code>90ms</code> 淡出、字母 <code>120ms</code> 淡入。
+      不加位移 —— 芯片只有 24×16，挪一下就压到旁边的置顶图标。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="chip-now">切换</span></div>
+        <div class="stage" id="chip-now-stage">
+          <div class="toolbar-strip" style="background:var(--paper-blue)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <div class="chip" id="chip-now"><img src="assets/keyboard-ink.png" alt=""></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="chip-next">切换</span></div>
+        <div class="stage" id="chip-next-stage">
+          <div class="toolbar-strip" style="background:var(--paper-blue)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <div class="chip" id="chip-next"><img src="assets/keyboard-ink.png" alt=""><span class="letter">N</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 芯片模式 -->
+  <div class="case">
+    <div class="case-head"><h3>3 · VIM 芯片：模式切换</h3><span class="sub">NORMAL → INSERT → VISUAL</span></div>
+    <p class="spec">
+      模式是在编辑区里发生的，便笺不一定有焦点，<b>看不见的结果要说出来</b>。
+      建议：旧字母 <code>90ms</code> 淡出，新字母 <code>120ms</code> 淡入并从 <code>1.18×</code> 弹回
+      <code>180ms</code>。徽章这类小东西过冲 10–20% 才显得有弹性。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="mode-now">下一个模式</span></div>
+        <div class="stage" id="mode-now-stage">
+          <div class="toolbar-strip" style="background:var(--paper-purple)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <div class="chip on"><span class="letter" id="mode-now-letter">N</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="mode-next">下一个模式</span></div>
+        <div class="stage" id="mode-next-stage">
+          <div class="toolbar-strip" style="background:var(--paper-purple)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <div class="chip on"><span class="letter" id="mode-next-letter">N</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 置顶 -->
+  <div class="case">
+    <div class="case-head"><h3>4 · 置顶（pin）</h3><span class="sub">tint 灰 → 蓝</span></div>
+    <p class="spec">
+      建议：tint 插值 <code>150ms</code>，同时图标下压 <code>2px</code> 再回弹
+      （就像把图钉按进桌面）。位移只有 2px，不会碰到旁边的芯片。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="pin-now">切换</span></div>
+        <div class="stage" id="pin-now-stage">
+          <div class="toolbar-strip" style="background:var(--paper-green)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <button class="iconbtn i-pin"><img id="pin-now-img" src="assets/pin-ink.png" alt=""></button>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="pin-next">切换</span></div>
+        <div class="stage" id="pin-next-stage">
+          <div class="toolbar-strip" style="background:var(--paper-green)">
+            <span class="traffic t-red"></span><span class="traffic t-yellow"></span>
+            <button class="iconbtn i-pin"><img id="pin-next-img" src="assets/pin-ink.png" alt=""></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 换色 -->
+  <div class="case">
+    <div class="case-head"><h3>5 · 换颜色</h3><span class="sub">整张纸的底色</span></div>
+    <p class="spec">
+      建议：<code>200ms ease-in-out</code> 交叉淡入。整张纸换色是大面积变化，
+      硬切会「闪」一下；淡入则像换了一张纸。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="color-now">换个色</span></div>
+        <div class="stage" id="color-now-stage">
+          <div class="mini" id="color-now-mini" style="background:var(--paper-yellow)">
+            <div class="mini-toolbar"><span class="traffic t-red"></span><span class="traffic t-yellow"></span></div>
+            <div class="mini-body"><p>会议纪要</p><p>周四 14:00 · 三方对齐</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="color-next">换个色</span></div>
+        <div class="stage" id="color-next-stage">
+          <div class="mini" id="color-next-mini" style="background:var(--paper-yellow)">
+            <div class="mini-toolbar"><span class="traffic t-red"></span><span class="traffic t-yellow"></span></div>
+            <div class="mini-body"><p>会议纪要</p><p>周四 14:00 · 三方对齐</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 折叠 -->
+  <div class="case">
+    <div class="case-head"><h3>6 · 折叠 / 展开</h3><span class="sub">220×160 ↔ 220×28</span></div>
+    <p class="spec">
+      实测：<code>window.setFrame(_:display:animate: true)</code> 在 NSPanel 上<b>调用瞬间就到位</b>，
+      没有任何过渡；<code>animator().setFrame</code> 实测 160→108(@50ms)→28(@250ms)，是真动画。
+      而且代码先置 <code>isCollapsed = true</code>，<code>layoutContent()</code> 立刻把编辑器高度设成 0 并隐藏 ——
+      <b>就算窗口动了，内容也是先消失</b>。
+      建议：用 <code>animator()</code>，折叠 <code>180ms</code>、展开 <code>240ms</code>（离开比进入快），内容跟着一起裁。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="fold-now">折叠 / 展开</span></div>
+        <div class="stage" id="fold-now-stage" style="align-items:start">
+          <div class="mini" id="fold-now-mini" style="background:var(--paper-orange)">
+            <div class="mini-toolbar"><span class="traffic t-red"></span><span class="traffic t-yellow"></span></div>
+            <div class="mini-body"><p>待办</p><p>· 修折叠动画</p><p>· 给芯片加脉冲</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="fold-next">折叠 / 展开</span></div>
+        <div class="stage" id="fold-next-stage" style="align-items:start">
+          <div class="mini" id="fold-next-mini" style="background:var(--paper-orange)">
+            <div class="mini-toolbar"><span class="traffic t-red"></span><span class="traffic t-yellow"></span></div>
+            <div class="mini-body"><p>待办</p><p>· 修折叠动画</p><p>· 给芯片加脉冲</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. 红绿灯 -->
+  <div class="case">
+    <div class="case-head"><h3>7 · 红绿灯 hover</h3><span class="sub">颜色瞬切 → 插值</span></div>
+    <p class="spec">
+      实测三态 RGB：常态 <code>1.000/0.220/0.235</code> → hover <code>0.718/0.047/0.063</code> → press <code>0.843/0.125/0.137</code>，
+      三个值一次性写进 <code>layer.backgroundColor</code>，没有中间帧。
+      建议：只插颜色，<code>100ms</code>，幅度就是现有三色之间的距离，不加缩放。
+    </p>
+    <div class="panes">
+      <div class="pane now">
+        <div class="cap"><span>现状</span><span class="trigger" data-demo="traffic-now">hover</span></div>
+        <div class="stage" id="traffic-now-stage">
+          <div class="toolbar-strip" style="background:var(--paper-pink)">
+            <span class="traffic t-red" id="traffic-now-red"></span><span class="traffic t-yellow"></span>
+          </div>
+        </div>
+      </div>
+      <div class="pane next">
+        <div class="cap"><span>建议</span><span class="trigger" data-demo="traffic-next">hover</span></div>
+        <div class="stage" id="traffic-next-stage">
+          <div class="toolbar-strip" style="background:var(--paper-pink)">
+            <span class="traffic t-red" id="traffic-next-red"></span><span class="traffic t-yellow"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>三 · 建议保持不动的</h2>
+  <div class="skip">
+    <div class="row"><b>更多 / 右键菜单弹出</b><span class="why">NSMenu 自带弹出动画，自己再画一遍只会和系统不一致。</span></div>
+    <div class="row"><b>删除流程</b><span class="why">NSAlert 已有系统动画。删除不可逆，给它加退场动画反而让人以为还能撤销。</span></div>
+    <div class="row"><b>缩放抓手拖拽</b><span class="why">拖拽要跟手，差一帧就是「不粘手」。加过渡反而破坏跟手。</span></div>
+    <div class="row"><b>新建便笺出场</b><span class="why">便笺是常驻窗口，反复进出。出场动效每次都播，很快变成噪音。</span></div>
+  </div>
+
+  <p class="note">
+    证据文件：<code>docs/design/motion-review/</code> ·
+    探针 <code>tools/panel-anim-probe.swift</code>（NSPanel 动画）·
+    <code>tools/button-press-e2e.swift</code>（按钮按压，带有边框对照组）·
+    <code>tools/export-symbols.swift</code>（SF Symbol 导出）
+  </p>
+
+</div>
+
+<script>
+const EASE_OUT = 'cubic-bezier(.2,.8,.3,1)';
+const EASE_IN_OUT = 'cubic-bezier(.4,0,.2,1)';
+const BACK_OUT = 'cubic-bezier(.34,1.56,.64,1)';
+
+/* ---------- 1. 图标按钮按下 ---------- */
+function bindPress(scopeId, animated) {
+  const scope = document.getElementById(scopeId);
+  scope.querySelectorAll('[data-press]').forEach(btn => {
+    const img = btn.querySelector('img');
+    const isAnimated = btn.dataset.press === '2';
+    const down = () => {
+      if (!isAnimated) return;                       // 现状：什么都不做
+      img.animate(
+        [{ opacity: 1, transform: 'scale(1)' }, { opacity: .45, transform: 'scale(.94)' }],
+        { duration: 80, easing: 'ease-out', fill: 'forwards' });
+    };
+    const up = () => {
+      if (!isAnimated) return;
+      img.animate(
+        [{ opacity: .45, transform: 'scale(.94)' }, { opacity: 1, transform: 'scale(1)' }],
+        { duration: 150, easing: EASE_OUT, fill: 'forwards' });
+    };
+    btn.addEventListener('mousedown', down);
+    btn.addEventListener('mouseup', up);
+    btn.addEventListener('mouseleave', up);
+  });
+}
+bindPress('press-now-stage', false);
+bindPress('press-next-stage', true);
+
+/* ---------- 2. 芯片开关 ---------- */
+function chipToggle(chip, animated) {
+  const img = chip.querySelector('img');
+  const letter = chip.querySelector('.letter');
+  const turningOn = !chip.classList.contains('on');
+  if (!animated) { chip.classList.toggle('on'); return; }
+
+  if (turningOn) {
+    chip.animate(
+      [{ backgroundColor: 'rgba(0,0,0,0)', borderColor: 'rgba(24,22,18,0.50)' },
+       { backgroundColor: 'rgb(10,96,255)', borderColor: 'rgba(24,22,18,0)' }],
+      { duration: 160, easing: EASE_OUT, fill: 'forwards' });
+    img.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-in', fill: 'forwards' });
+    letter.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: EASE_OUT, fill: 'forwards', delay: 40 });
+    setTimeout(() => chip.classList.add('on'), 0);
+  } else {
+    chip.animate(
+      [{ backgroundColor: 'rgb(10,96,255)', borderColor: 'rgba(24,22,18,0)' },
+       { backgroundColor: 'rgba(0,0,0,0)', borderColor: 'rgba(24,22,18,0.50)' }],
+      { duration: 160, easing: EASE_OUT, fill: 'forwards' });
+    img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: EASE_OUT, fill: 'forwards' });
+    letter.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => chip.classList.remove('on'), 0);
+  }
+}
+
+/* ---------- 3. 模式切换 ---------- */
+const MODES = ['N', 'I', 'V'];
+function modeCycle(letterEl, animated) {
+  const next = MODES[(MODES.indexOf(letterEl.textContent) + 1) % MODES.length];
+  if (!animated) { letterEl.textContent = next; return; }
+  letterEl.animate(
+    [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.82)' }],
+    { duration: 90, easing: 'ease-in', fill: 'forwards' });
+  setTimeout(() => {
+    letterEl.textContent = next;
+    letterEl.animate(
+      [{ opacity: 0, transform: 'scale(1.18)' }, { opacity: 1, transform: 'scale(1)' }],
+      { duration: 180, easing: BACK_OUT, fill: 'forwards' });
+  }, 90);
+}
+
+/* ---------- 4. 置顶 ---------- */
+function pinToggle(img, animated) {
+  const toAccent = img.dataset.on !== '1';
+  img.dataset.on = toAccent ? '1' : '0';
+  const from = toAccent ? 'assets/pin-ink.png' : 'assets/pin-accent.png';
+  const to = toAccent ? 'assets/pin-accent.png' : 'assets/pin-ink.png';
+  if (!animated) { img.src = to; return; }
+  img.style.transition = 'opacity 150ms ' + EASE_OUT;
+  img.style.opacity = '0';
+  setTimeout(() => {
+    img.src = to;
+    img.style.opacity = '1';
+    img.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(2px)' }, { transform: 'translateY(0)' }],
+      { duration: 220, easing: BACK_OUT });
+  }, 150);
+}
+
+/* ---------- 5. 换色 ---------- */
+const PAPERS = ['var(--paper-yellow)', 'var(--paper-blue)', 'var(--paper-pink)', 'var(--paper-green)'];
+function colorCycle(mini, animated) {
+  const i = (PAPERS.indexOf(mini.dataset.paper || PAPERS[0]) + 1) % PAPERS.length;
+  mini.dataset.paper = PAPERS[i];
+  if (!animated) { mini.style.background = PAPERS[i]; return; }
+  mini.animate([{ background: mini.style.background }, { background: PAPERS[i] }],
+    { duration: 200, easing: EASE_IN_OUT, fill: 'forwards' });
+  mini.style.background = PAPERS[i];
+}
+
+/* ---------- 6. 折叠 ---------- */
+const BODY_FULL = '<p>待办</p><p>· 修折叠动画</p><p>· 给芯片加脉冲</p>';
+const BODY_COLLAPSED = '<p>待办</p>';
+function foldToggle(mini, animated) {
+  const body = mini.querySelector('.mini-body');
+  const collapsed = mini.dataset.collapsed === '1';
+  const targetH = collapsed ? 132 : 28;
+  const targetBody = collapsed ? BODY_FULL : BODY_COLLAPSED;
+
+  if (!animated) {
+    body.innerHTML = targetBody;                    // 现状：内容瞬间换掉，高度瞬间改
+    mini.style.height = targetH + 'px';
+    mini.dataset.collapsed = collapsed ? '0' : '1';
+    return;
+  }
+  const dur = collapsed ? 240 : 180;                // 离开比进入快
+  body.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur * 0.45, easing: 'ease-in', fill: 'forwards' });
+  mini.animate([{ height: mini.offsetHeight + 'px' }, { height: targetH + 'px' }],
+    { duration: dur, easing: EASE_OUT, fill: 'forwards' });
+  setTimeout(() => {
+    body.innerHTML = targetBody;
+    mini.style.height = targetH + 'px';
+    body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur * 0.55, easing: EASE_OUT, fill: 'forwards' });
+  }, dur * 0.45);
+  mini.dataset.collapsed = collapsed ? '0' : '1';
+}
+
+/* ---------- 7. 红绿灯 ---------- */
+function trafficHover(el, animated) {
+  const base = 'rgb(255,95,87)', roll = 'rgb(183,12,16)';
+  if (!animated) { el.style.background = roll; return; }
+  el.animate([{ backgroundColor: base }, { backgroundColor: roll }],
+    { duration: 100, easing: EASE_OUT, fill: 'forwards' });
+  el.style.background = roll;
+}
+
+/* ---------- 触发器 ---------- */
+const handlers = {
+  'press-now':   () => {},
+  'press-next':  () => {},
+  'chip-now':    () => chipToggle(document.getElementById('chip-now'), false),
+  'chip-next':   () => chipToggle(document.getElementById('chip-next'), true),
+  'mode-now':    () => modeCycle(document.getElementById('mode-now-letter'), false),
+  'mode-next':   () => modeCycle(document.getElementById('mode-next-letter'), true),
+  'pin-now':     () => pinToggle(document.getElementById('pin-now-img'), false),
+  'pin-next':    () => pinToggle(document.getElementById('pin-next-img'), true),
+  'color-now':   () => colorCycle(document.getElementById('color-now-mini'), false),
+  'color-next':  () => colorCycle(document.getElementById('color-next-mini'), true),
+  'fold-now':    () => foldToggle(document.getElementById('fold-now-mini'), false),
+  'fold-next':   () => foldToggle(document.getElementById('fold-next-mini'), true),
+  'traffic-now': () => trafficHover(document.getElementById('traffic-now-red'), false),
+  'traffic-next':() => trafficHover(document.getElementById('traffic-next-red'), true),
+};
+document.querySelectorAll('[data-demo]').forEach(el => {
+  el.addEventListener('click', () => handlers[el.dataset.demo] && handlers[el.dataset.demo]());
+});
+</script>
+</body>
+</html>

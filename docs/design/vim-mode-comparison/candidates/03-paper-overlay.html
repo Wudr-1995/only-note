@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>03 纸面浮贴 · 模式浮在纸上</title>
+<style>
+  /* ===== 03「纸面浮贴」=====
+     北极星：模式像一张贴在纸上的小便签浮在内容上，纸的结构一点不动。
+     生成引擎：实体 Post-it 叠贴 / 贴在纸上的手写便签条。
+     相对现状：
+       · VIM 入口变成实心药丸开关（开 = 强调色底 + 白字 VIM），一眼看得出开没开
+       · 模式读数是一张浮层卡片，浮在编辑区右下角，不占用任何布局
+       · 光标改成跟随纸面的墨色块
+       · 代价：内容写满时浮层会压住正文；source 模式下这张"贴纸"和原始 markdown 混在一起
+  */
+  :root{
+    --note-bg:#C2E0FF;
+    --note-card:#E8F2FF;
+    --ink:#16181C;
+    --ink-2:rgba(0,0,0,.66);
+    --accent:#0A84FF;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:var(--font);background:#2b2f36;color:#e8eaed}
+
+  .sheet{width:1180px;height:470px;display:flex;flex-direction:column;overflow:hidden}
+  .head{height:62px;flex:0 0 62px;display:flex;align-items:center;gap:14px;padding:0 34px;
+        border-bottom:1px solid rgba(255,255,255,.09);background:rgba(0,0,0,.16)}
+  .num{font:700 13px/1 var(--mono);letter-spacing:.08em;color:#c9a0dc;
+       border:1px solid rgba(201,160,220,.42);border-radius:4px;padding:6px 8px}
+  .title{font:600 17px/1.2 var(--font)}
+  .north{font:400 12.5px/1.35 var(--font);color:#9aa4b2;margin-left:auto;text-align:right;max-width:440px}
+
+  .body{flex:1;display:flex;align-items:center;gap:40px;padding:0 34px}
+
+  .left{flex:0 0 440px;display:flex;flex-direction:column;gap:12px}
+  .sticky-wrap{width:440px;height:320px;position:relative}
+  .sticky{width:220px;height:160px;background:var(--note-bg);position:absolute;top:0;left:0;
+         transform:scale(2);transform-origin:top left;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.28)}
+  .caption{font:400 11px/1.4 var(--font);color:#8b95a2;text-align:center}
+
+  .right{flex:1;display:flex;flex-direction:column;gap:16px}
+  .detail{display:flex;flex-direction:column;gap:6px}
+  .dlabel{font:600 10.5px/1 var(--mono);letter-spacing:.1em;color:#8fa3bd;text-transform:uppercase}
+  .crop{overflow:hidden;position:relative;border-radius:5px;box-shadow:0 0 0 1px rgba(255,255,255,.10)}
+  .crop .inner{transform:scale(3);transform-origin:top left;background:var(--note-bg)}
+
+  .toolbar{height:28px;width:220px;background:var(--note-bg);display:flex;align-items:center;position:relative}
+  .dot{position:absolute;top:8px;width:12px;height:12px;border-radius:6px;border:.5px solid rgba(0,0,0,.16)}
+  .dot.close{left:10px;background:#FF5F57}
+  .dot.min{left:30px;background:#FEBC2E}
+
+  .pill{position:absolute;left:74px;top:5px;width:34px;height:18px;border-radius:9px;
+        display:flex;align-items:center;justify-content:center;
+        font:700 9px/1 var(--mono);letter-spacing:.05em}
+  .pill.off{border:1px solid rgba(0,0,0,.28);color:rgba(0,0,0,.40);background:transparent}
+  .pill.on{background:var(--accent);color:#fff}
+
+  .btn{position:absolute;width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:rgba(0,0,0,.46)}
+  .btn svg{width:14px;height:14px;display:block}
+  .btn.more{left:190px}
+  .btn.font{left:164px}
+  .btn.color{left:138px}
+  .btn.pin{left:112px}
+
+  .sticky-editor{height:132px;padding:8px;background:transparent;position:relative}
+  .cm-editor{border-radius:4px;height:100%;background:transparent;display:flex;flex-direction:column;position:relative}
+  .cm-focused{outline:none;box-shadow:inset 0 0 0 1px rgba(0,122,255,.22), inset 0 0 0 4px rgba(0,122,255,.06)}
+  .cm-scroller{flex:1 1 auto;min-height:0;font:13px/1.5 var(--font);color:var(--ink);overflow:hidden}
+  .cm-content{padding:4px 0;min-height:100%}
+  .cm-line{padding:0 2px 0 6px}
+  .h1{font-size:1.4em;font-weight:700;text-decoration:underline;line-height:1.5}
+  .mk{color:#0000ff}
+
+  /* 模式浮贴：一张更浅的纸片叠在纸上 */
+  .card{position:absolute;right:8px;bottom:8px;height:16px;padding:0 7px;border-radius:5px;
+        background:var(--note-card);border:1px solid rgba(0,0,0,.16);
+        box-shadow:0 1px 2px rgba(0,0,0,.22), 0 5px 12px rgba(0,0,0,.14);
+        display:flex;align-items:center;font:600 9.5px/1 var(--mono);letter-spacing:.07em;color:var(--ink-2);
+        white-space:nowrap}
+
+  .fat{position:absolute;width:7.6px;height:15px;background:rgba(22,24,28,.85);border-radius:1px;top:39px;left:88px}
+  .grip{position:absolute;right:0;bottom:0;width:18px;height:18px}
+  .grip::before,.grip::after{content:"";position:absolute;right:5px;bottom:5px;width:8px;height:1.5px;
+        background:rgba(0,0,0,.45);transform:rotate(-45deg);transform-origin:right center}
+  .grip::after{width:5px;right:8px;bottom:8px}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="head">
+    <span class="num">03</span>
+    <span class="title">纸面浮贴 · 模式浮在纸上</span>
+    <span class="north">模式是一张贴在纸上的浅色小纸片，压在内容上，不动纸的结构</span>
+  </div>
+
+  <div class="body">
+    <div class="left">
+      <div class="sticky-wrap">
+        <div class="sticky">
+          <div class="toolbar" id="toolbar">
+            <span class="dot close"></span>
+            <span class="dot min"></span>
+            <span class="pill on">VIM</span>
+            <span class="btn pin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.8 14.2 6.5M12 4l-5.2 5.2-.6 3.1-2.3-2.3 3.1-.6L12.2 4M4.6 11.4 2 14"/></svg></span>
+            <span class="btn color"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8c.9 0 1.5-.6 1.5-1.4 0-.4-.2-.7-.4-1-.2-.3-.3-.5-.3-.8 0-.8.6-1.3 1.4-1.3h1.6A4.6 4.6 0 0 0 14.4 5.4C14.4 3.3 11.6 1.6 8 1.6Z"/><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="4.4" r="1" fill="currentColor" stroke="none"/><circle cx="11" cy="6" r="1" fill="currentColor" stroke="none"/></svg></span>
+            <span class="btn font"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 12.4 5.6 3.6h1.2l3.4 8.8M3.5 9.6h5M9.6 12.4l2.4-6.2h.8l2.4 6.2M10.4 10.6h4"/></svg></span>
+            <span class="btn more"><svg viewBox="0 0 16 16" fill="currentColor" stroke="none"><circle cx="3.2" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.8" cy="8" r="1.25"/></svg></span>
+          </div>
+          <div class="sticky-editor">
+            <div class="cm-editor cm-focused">
+              <div class="cm-scroller">
+                <div class="cm-content">
+                  <div class="cm-line"><span class="h1"># 10 月路线图</span></div>
+                  <div class="cm-line"><span class="mk">- [ ]</span> 存储迁移上线</div>
+                  <div class="cm-line"><span class="mk">- [x]</span> VIM 模式状态条</div>
+                  <div class="cm-line"><span class="mk">- [ ]</span> 搜索面板加筛选</div>
+                </div>
+              </div>
+              <div class="fat"></div>
+            </div>
+            <div class="card">-- NORMAL --</div>
+            <div class="grip"></div>
+          </div>
+        </div>
+      </div>
+      <div class="caption">便签实际尺寸 220 × 160 pt · 此处 2× 呈现</div>
+    </div>
+
+    <div class="right">
+      <div class="detail">
+        <div class="dlabel">工具栏 · 3×</div>
+        <div class="crop" style="width:660px;height:84px"><div class="inner" id="c1"></div></div>
+      </div>
+      <div class="detail">
+        <div class="dlabel">VIM 药丸开关 · 3×（关 / 开）</div>
+        <div class="crop" style="width:660px;height:111px"><div class="inner" id="c2"></div></div>
+      </div>
+      <div class="detail">
+        <div class="dlabel">模式浮贴 · 3×（内容写满时压正文）</div>
+        <div class="crop" style="width:660px;height:150px"><div class="inner" id="c3"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.getElementById('c1').appendChild(document.getElementById('toolbar').cloneNode(true));
+
+  var band = document.createElement('div');
+  band.style.cssText = 'width:220px;height:37px;background:#C2E0FF;display:flex;align-items:center;gap:14px;padding:0 11px';
+  [['off','VIM 关'],['on','VIM 开']].forEach(function(s){
+    var w = document.createElement('div');
+    w.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px';
+    var p = document.createElement('div');
+    p.className = 'pill ' + s[0];
+    p.style.cssText = 'position:relative;left:0;top:0';
+    p.textContent = 'VIM';
+    var lbl = document.createElement('div');
+    lbl.style.cssText = 'font:400 7px/1 var(--mono);color:rgba(0,0,0,.45);letter-spacing:.04em';
+    lbl.textContent = s[1];
+    w.appendChild(p); w.appendChild(lbl);
+    band.appendChild(w);
+  });
+  document.getElementById('c2').appendChild(band);
+
+  // 浮贴：放在内容写满的编辑区上，看它怎么压正文
+  var patch = document.createElement('div');
+  patch.style.cssText = 'width:220px;height:50px;background:#C2E0FF;position:relative;overflow:hidden';
+  var inner = document.createElement('div');
+  inner.style.cssText = 'padding:4px 8px;font:13px/1.5 var(--font);color:#16181C';
+  inner.innerHTML = '<div><span style="color:#0000ff">- [ ]</span> 搜索面板加筛选</div>' +
+                    '<div><span style="color:#0000ff">- [x]</span> 字体切换丢焦点</div>' +
+                    '<div><span style="color:#0000ff">- [ ]</span> 发布打包链路</div>' +
+                    '<div><span style="color:#0000ff">- [ ]</span> 图标几何再调</div>';
+  patch.appendChild(inner);
+  var c2 = document.createElement('div');
+  c2.className = 'card';
+  c2.textContent = '-- NORMAL --';
+  patch.appendChild(c2);
+  document.getElementById('c3').appendChild(patch);
+</script>
+</body>
+</html>

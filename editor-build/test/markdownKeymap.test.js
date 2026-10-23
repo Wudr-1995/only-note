@@ -20,9 +20,14 @@ test('markdownKeymap exports expected markdown shortcut bindings', () => {
     'Mod-Shift-c',
     'Mod-Shift-i',
     'Mod-Shift-k',
-    'Mod-`',
+    'Mod-Alt-`',
     'Tab',
   ].sort());
+});
+
+test('window cycling shortcuts are reserved for macOS instead of inline code', () => {
+  assert.equal(markdownKeymap.some((binding) => binding.key === 'Mod-`' || binding.key === 'Mod-Shift-`'), false);
+  assert.equal(typeof markdownKeymap.find((binding) => binding.key === 'Mod-Alt-`')?.run, 'function');
 });
 
 test('markdownKeymap bindings all run commands', () => {

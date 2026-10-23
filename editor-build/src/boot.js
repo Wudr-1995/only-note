@@ -3,6 +3,7 @@ import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
 import { defaultKeymap } from '@codemirror/commands';
+import { vim, getCM } from '@replit/codemirror-vim';
 import { markdownDecorations } from './decorations.js';
 import { markdownFootnoteDecorations } from './footnoteDecorations.js';
 import { markdownTableDecorations } from './tableDecorations.js';
@@ -12,6 +13,8 @@ import { createHostBridge } from './hostBridge.js';
 import { normalizeEditorMode, shouldUseLivePreview } from './modes.js';
 import { createWebKitSelectionGuard } from './platformPatches/webkitSelectionPatch.js';
 import { markdownKeymap } from './markdownKeymap.js';
+import { createOrderedListRenumbering } from './markdownCommands.js';
+import { normalizeVimMode, resolveVimMode } from './vimMode.js';
 
 function livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host) {
   if (disableDecorations || !shouldUseLivePreview(mode)) return [];
@@ -56,6 +59,46 @@ function fontFamilyCSS(family) {
   }
 }
 
+// Tracks the vim plugin's current mode and reports every change to the host
+// so the sticky note's toolbar chip can show NORMAL / INSERT / VISUAL.
+//
+// The plugin raises its own "vim-mode-change" signal on every transition,
+// which is the only reliable source: it mutates `state.vim.mode` outside the
+// transaction, so a view update listener can miss the change. The adapter
+// only exists while Vim is enabled, so the subscription is (re)bound whenever
+// the vim compartment changes.
+function createVimModeTracker(host) {
+  let lastMode = null;
+  let subscription = null;
+
+  function publish(mode) {
+    if (mode === lastMode) return;
+    lastMode = mode;
+    host.emit('vimMode', { mode });
+  }
+
+  function detach() {
+    if (!subscription) return;
+    subscription.cm.off('vim-mode-change', subscription.handler);
+    subscription = null;
+  }
+
+  return {
+    sync(view) {
+      const cm = getCM(view);
+      if (cm !== (subscription && subscription.cm)) {
+        detach();
+        if (cm) {
+          const handler = (event) => publish(normalizeVimMode(event?.mode) ?? 'normal');
+          cm.on('vim-mode-change', handler);
+          subscription = { cm, handler };
+        }
+      }
+      publish(cm ? resolveVimMode(cm.state?.vim ?? null) : null);
+    },
+  };
+}
+
 function clipboardImageFiles(event) {
   const items = Array.from(event.clipboardData?.items ?? []);
   return items
@@ -97,13 +140,17 @@ export function buildEditorExtensions(options = {}) {
   const markdownInputFallback = options.markdownInputFallback ?? createMarkdownInputFallback;
   const modeCompartment = options.modeCompartment;
   const fontSizeCompartment = options.fontSizeCompartment;
+  const vimCompartment = options.vimCompartment;
+  const vimModeTracker = options.vimModeTracker ?? null;
   const fontSize = normalizeFontSize(options.fontSize);
   const markdownKeymapExtension = options.markdownKeymapExtension
     ?? Prec.highest(keymap.of(markdownKeymap));
 
   const extensions = [
+    ...(vimCompartment ? [vimCompartment.of([])] : []),
     basicSetup,
     markdown({ extensions: markdownExtensions }),
+    createOrderedListRenumbering(),
   ];
 
   if (platform === 'webkit') {
@@ -129,6 +176,7 @@ export function buildEditorExtensions(options = {}) {
     keymap.of(defaultKeymap),
     EditorView.lineWrapping,
     EditorView.updateListener.of((update) => {
+      vimModeTracker?.sync(update.view);
       if (!update.docChanged) return;
       host.emit('change', { text: update.state.doc.toString() });
     }),
@@ -141,6 +189,10 @@ export function createEditor(target, initialDoc = '', options = {}) {
   const host = options.host ?? createHostBridge();
   const modeCompartment = new Compartment();
   const fontSizeCompartment = new Compartment();
+  const vimCompartment = new Compartment();
+  const vimModeTracker = createVimModeTracker(host);
+  let vimEnabled = false;
+  let modeBeforeVim = null;
   let currentMode = normalizeEditorMode(options.mode);
   let currentFontSize = normalizeFontSize(options.fontSize);
   let currentFontFamily = normalizeFontFamily(options.fontFamily);
@@ -163,6 +215,8 @@ export function createEditor(target, initialDoc = '', options = {}) {
         platform,
         modeCompartment,
         fontSizeCompartment,
+        vimCompartment,
+        vimModeTracker,
         fontSize: currentFontSize,
       }),
     }),
@@ -194,6 +248,7 @@ export function createEditor(target, initialDoc = '', options = {}) {
       view.contentDOM.focus();
     },
     setMode(mode) {
+      if (vimEnabled) return;
       const nextMode = normalizeEditorMode(mode);
       if (nextMode === currentMode) return;
       currentMode = nextMode;
@@ -203,6 +258,27 @@ export function createEditor(target, initialDoc = '', options = {}) {
         ),
       });
       host.emit('log', { text: `mode: ${currentMode}` });
+    },
+    setVimEnabled(enabled) {
+      const next = !!enabled;
+      if (next === vimEnabled) return;
+      if (next) modeBeforeVim = currentMode;
+      currentMode = next ? 'source' : modeBeforeVim;
+      vimEnabled = next;
+      view.dispatch({
+        effects: [
+          // status:false drops the always-on "-- NORMAL --" status bar. The
+          // sticky note shows the mode in its toolbar chip instead, and the
+          // editor keeps its full height. The command-line dialog panel is
+          // unaffected — it only mounts while a vim dialog is open.
+          vimCompartment.reconfigure(next ? Prec.highest(vim({ status: false })) : []),
+          modeCompartment.reconfigure(
+            livePreviewExtensions(currentMode, disableDecorations, markdownDecorations, host),
+          ),
+        ],
+      });
+      vimModeTracker.sync(view);
+      host.emit('log', { text: `vim: enabled=${next}` });
     },
     setFontSize(size) {
       currentFontSize = normalizeFontSize(size);

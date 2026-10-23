@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>selection treatments</title>
+<!-- Real editor stylesheet + real CodeMirror bundle: what we compare here is
+     exactly what the app renders. -->
+<link rel="stylesheet" href="editor.css">
+<style>
+  html { --sticky-font-size: 13px; }
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #F0EFEC;
+    color: #1d1c1a;
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  }
+  h1 { margin: 0 0 4px; font-size: 15px; }
+  .sub { margin: 0 0 6px; font-size: 13px; color: #6b6a67; max-width: 700px; }
+  .note { margin: 0 0 18px; font-size: 13px; color: #6b6a67; max-width: 700px; }
+  .grid {
+    display: grid;
+    grid-template-columns: 92px repeat(5, 220px);
+    gap: 14px 14px;
+    align-items: start;
+  }
+  .rowlabel { font-size: 11px; color: #6b6a67; padding-top: 6px; }
+  .rowlabel b { display: block; color: #1d1c1a; font-size: 11.5px; }
+  .rowlabel .swatch {
+    display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    vertical-align: -1px; margin-right: 4px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.14);
+  }
+  .paper {
+    width: 220px;
+    height: 132px;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,.18);
+  }
+  .paper .sticky-editor { width: 220px; height: 132px; }
+  .cell .stat { margin-top: 5px; font-size: 10.5px; line-height: 1.4; color: #6b6a67; }
+  .num { font-family: ui-monospace, Menlo, monospace; }
+  .head { font-size: 11px; color: #6b6a67; }
+  .head b { display: block; font-size: 11.5px; color: #1d1c1a; font-weight: 600; }
+
+  /* Per-cell overrides. The real rule in editor.css has 6–7 classes; these
+     have 8–9, so they win in both the focused and the unfocused state. */
+  .t-cm  .sticky-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+  .t-cm  .sticky-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: #d7d4f0; }
+  .t-45  .sticky-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+  .t-45  .sticky-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: rgba(10, 132, 255, 0.45); }
+  .t-55  .sticky-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+  .t-55  .sticky-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: rgba(10, 96, 255, 0.55); }
+  .t-65  .sticky-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+  .t-65  .sticky-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: rgba(10, 96, 255, 0.65); }
+  .t-ink .sticky-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+  .t-ink .sticky-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: rgba(24, 22, 18, 0.22); }
+
+  /* This page compares the selection band only. The vim fat cursor would
+     otherwise draw a block on top of the very range we are judging. */
+  .paper .cm-fat-cursor { display: none; }
+</style>
+</head>
+<body>
+<h1>VISUAL 模式选中区处理 · 并排对比</h1>
+<p class="sub">同一份文档、同一段选区（首行 &ldquo;# 1&rdquo;），真实 CodeMirror + 真实 editor.css。只换选中区色，其余完全一致。</p>
+<p class="note">数字是<strong>渲染后的实际对比度</strong>，不是 CSS 里写的值：CodeMirror 会把当前行（active line）画在选中区之上，所以落在光标所在行的那一段会被冲淡一档。两个数分别代表「当前行内」与「当前行外」的选中区对纸色的对比度。</p>
+<div class="grid" id="grid"></div>
+
+<script src="codemirror.bundle.js"></script>
+<script>
+  const doc = '# 10 月路线图\n- [ ] 存储迁移上线\n- [x] VIM 模式状态条\n- [ ] 搜索面板加筛选';
+
+  const COLS = [
+    { cls: 't-cm',  name: 'A 现状基线',     color: '#d7d4f0',             accent: [215, 212, 240], alpha: 1 },
+    { cls: 't-45',  name: 'B 弱蓝 .45',     color: 'rgba(10,132,255,.45)', accent: [10, 132, 255], alpha: 0.45 },
+    { cls: 't-55',  name: 'C 中蓝 .55',     color: 'rgba(10,96,255,.55)',  accent: [10, 96, 255], alpha: 0.55 },
+    { cls: 't-65',  name: 'D 深蓝 .65',     color: 'rgba(10,96,255,.65)',  accent: [10, 96, 255], alpha: 0.65 },
+    { cls: 't-ink', name: 'E 墨色 .22',     color: 'rgba(24,22,18,.22)',   accent: [24, 22, 18], alpha: 0.22 },
+  ];
+  const ROWS = [
+    { name: '黄底便笺', hex: '#FFF2C2', rgb: [255, 242, 194] },
+    { name: '蓝底便笺', hex: '#C2E0FF', rgb: [194, 224, 255] },
+    { name: '粉底便笺', hex: '#FFD9E0', rgb: [255, 217, 224] },
+    { name: '绿底便笺', hex: '#CFF5C9', rgb: [207, 245, 201] },
+    { name: '紫底便笺', hex: '#DED1FF', rgb: [222, 209, 255] },
+    { name: '橙底便笺', hex: '#FFD4B0', rgb: [255, 212, 176] },
+    { name: '灰底便笺', hex: '#DBDBDB', rgb: [219, 219, 219] },
+  ];
+
+  // --- 对比度计算（与离线脚本同一套公式） ---
+  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const lum = (rgb) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const over = (fg, a, bg) => fg.map((c, i) => c * a + bg[i] * (1 - a));
+  // CodeMirror 把当前行画在选中区之上：rgba(204,238,255,.267)
+  const WASH = [204, 238, 255], WASH_A = 0.267;
+
+  const grid = document.getElementById('grid');
+  const views = [];
+
+  const head = document.createElement('div');
+  head.className = 'head';
+  head.textContent = '底色 / 处理';
+  grid.appendChild(head);
+  for (const c of COLS) {
+    const h = document.createElement('div');
+    h.className = 'head';
+    h.innerHTML = '<b>' + c.name + '</b><span class="num">' + c.color + '</span>';
+    grid.appendChild(h);
+  }
+
+  for (const row of ROWS) {
+    const rl = document.createElement('div');
+    rl.className = 'rowlabel';
+    rl.innerHTML = '<b><span class="swatch" style="background:' + row.hex + '"></span>' + row.name + '</b><span class="num">' + row.hex + '</span>';
+    grid.appendChild(rl);
+
+    for (const col of COLS) {
+      const cell = document.createElement('div');
+      cell.className = 'cell ' + col.cls;
+      const paper = document.createElement('div');
+      paper.className = 'paper';
+      paper.style.setProperty('--sticky-background', row.hex);
+      const editor = document.createElement('div');
+      editor.className = 'sticky-editor';
+      paper.appendChild(editor);
+      cell.appendChild(paper);
+
+      const plain = over(col.accent, col.alpha, row.rgb);
+      const active = over(WASH, WASH_A, plain);
+      const stat = document.createElement('div');
+      stat.className = 'stat';
+      stat.innerHTML = '<span class="num">行内 ' + ratio(active, row.rgb).toFixed(2) + ':1</span>'
+        + ' · <span class="num">行外 ' + ratio(plain, row.rgb).toFixed(2) + ':1</span>'
+        + '<br>选中文字 <span class="num">' + ratio([0, 0, 0], active).toFixed(1) + ':1</span>';
+      cell.appendChild(stat);
+
+      grid.appendChild(cell);
+
+      const view = window.__editorBoot(editor, doc);
+      window.__editorSetVimEnabled(true);
+      views.push(view);
+    }
+  }
+
+  // Visual-mode selection: set the range directly. CodeMirror paints the
+  // selection band the same way whether the range came from vim's visual mode
+  // or from a programmatic dispatch, and this avoids thirty-five editors
+  // fighting over keyboard focus.
+  setTimeout(() => {
+    for (const view of views) {
+      view.dispatch({ selection: { anchor: 0, head: 3 } });
+    }
+    // Only one editor can hold focus; blur the rest so every cell shows the
+    // same state.
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    setTimeout(() => {
+      const bands = document.querySelectorAll('.cm-selectionBackground').length;
+      document.title = 'bands=' + bands + ' cells=' + views.length;
+    }, 200);
+  }, 500);
+</script>
+</body>
+</html>

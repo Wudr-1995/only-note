@@ -7,6 +7,12 @@ protocol MarkdownEditorDelegate: AnyObject {
     func editorDidBecomeReady(_ editor: MarkdownEditor)
     func editor(_ editor: MarkdownEditor, didReceiveDroppedFiles urls: [URL])
     func editor(_ editor: MarkdownEditor, didReceivePastedImageAssets assets: [MarkdownEditorImageAsset])
+    func editor(_ editor: MarkdownEditor, didChangeVimMode mode: StickyVimMode?)
+}
+
+extension MarkdownEditorDelegate {
+    /// Optional: conformers that don't care about Vim mode can ignore it.
+    func editor(_ editor: MarkdownEditor, didChangeVimMode mode: StickyVimMode?) {}
 }
 
 enum MarkdownEditorImageAsset: Equatable {
@@ -84,6 +90,7 @@ final class MarkdownEditor: NSView {
     private let messageBridge = MessageBridge()
     private let assetSchemeHandler = AssetURLSchemeHandler()
     private var isSourceMode = false
+    private(set) var vimEnabled = false
     private var didLoad = false
     private var backgroundCSSColor = "transparent"
     private var contextMenu: NSMenu?
@@ -119,8 +126,8 @@ final class MarkdownEditor: NSView {
         // The strong property dodges the well-known WKUserContentController
         // weak-reference deallocation bug.
         config.userContentController.add(messageBridge, name: "editor")
-        messageBridge.onMessage = { [weak self] type, text in
-            self?.handleMessage(type: type, text: text)
+        messageBridge.onMessage = { [weak self] type, text, payload in
+            self?.handleMessage(type: type, text: text, payload: payload)
         }
 
         let droppingWebView = AssetDroppingWebView(frame: .zero, configuration: config)
@@ -198,6 +205,12 @@ final class MarkdownEditor: NSView {
                                    completionHandler: nil)
     }
 
+    func setVimEnabled(_ enabled: Bool) {
+        vimEnabled = enabled
+        webView.evaluateJavaScript("window.__editorSetVimEnabled(\(enabled ? "true" : "false"))",
+                                   completionHandler: nil)
+    }
+
     func setBackgroundColor(_ cssColor: String) {
         backgroundCSSColor = cssColor
         applyBackgroundColor()
@@ -253,6 +266,14 @@ final class MarkdownEditor: NSView {
             return nil
         }
         return url
+    }
+
+    /// Maps the `mode` field of a `vimMode` message onto a sticky mode.
+    /// Anything that isn't a known mode (including a null, which the editor
+    /// sends when Vim is switched off) means "no mode".
+    static func vimMode(from raw: Any?) -> StickyVimMode? {
+        guard let text = raw as? String else { return nil }
+        return StickyVimMode(rawValue: text)
     }
 
     static func pastedImageAsset(from text: String?) -> MarkdownEditorImageAsset? {
@@ -336,7 +357,7 @@ final class MarkdownEditor: NSView {
 
     // MARK: - Private
 
-    private func handleMessage(type: String, text: String?) {
+    private func handleMessage(type: String, text: String?, payload: [String: Any]) {
         switch type {
         case "ready":
             applyBackgroundColor()
@@ -344,6 +365,8 @@ final class MarkdownEditor: NSView {
             applyFontFamily()
             applyAssetsRootURL()
             delegate?.editorDidBecomeReady(self)
+            webView.evaluateJavaScript("window.__editorSetSourceMode(\(isSourceMode ? "true" : "false")); window.__editorSetVimEnabled(\(vimEnabled ? "true" : "false"))",
+                                       completionHandler: nil)
         case "change":
             if let text = text {
                 delegate?.editor(self, didChangeContent: text)
@@ -357,6 +380,10 @@ final class MarkdownEditor: NSView {
             editorLogger.error("JS error: \(text ?? "", privacy: .public)")
         case "contextMenu":
             showContextMenu(requestJSON: text)
+        case "vimMode":
+            // The editor reports the current Vim mode so the sticky can
+            // show it in the toolbar chip. A null mode means Vim is off.
+            delegate?.editor(self, didChangeVimMode: Self.vimMode(from: payload["mode"]))
         case "openURL":
             if let url = Self.openableURL(from: text) {
                 NSWorkspace.shared.open(url)
@@ -598,7 +625,7 @@ private enum AssetURLSchemeError: Error {
 // property on the editor to dodge the well-known WKUserContentController
 // weak-reference deallocation bug.
 private final class MessageBridge: NSObject, WKScriptMessageHandler {
-    var onMessage: ((_ type: String, _ text: String?) -> Void)?
+    var onMessage: ((_ type: String, _ text: String?, _ payload: [String: Any]) -> Void)?
 
     func userContentController(_ userContentController: WKUserContentController,
                                 didReceive message: WKScriptMessage) {
@@ -606,6 +633,6 @@ private final class MessageBridge: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any] else { return }
         let type = (body["type"] as? String) ?? ""
         let text = body["text"] as? String
-        onMessage?(type, text)
+        onMessage?(type, text, body)
     }
 }

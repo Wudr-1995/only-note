@@ -1,4 +1,7 @@
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { nextOrderedValue } from './orderedListNumbering.js';
 
 function mainRange(view) {
   return view.state.selection.main;
@@ -9,7 +12,7 @@ function selectedText(state, range) {
 }
 
 function dispatchChange(view, changes, selection) {
-  view.dispatch({ changes, selection, userEvent: 'input' });
+  view.dispatch({ changes, selection, scrollIntoView: true, userEvent: 'input' });
   return true;
 }
 
@@ -146,7 +149,7 @@ function orderedMarkerForDepth(depth, punctuation = '.') {
 function orderedValueForDepth(depth, index) {
   let value = ORDERED_MARKERS[depth % ORDERED_MARKERS.length];
   for (let i = 1; i < index; i += 1) {
-    value = nextOrderedValue(value);
+    value = nextOrderedValue(value, depth);
   }
   return value;
 }
@@ -251,20 +254,9 @@ export function outdentListItem(view) {
   return true;
 }
 
-function nextOrderedValue(value) {
-  if (/^\d+$/.test(value)) return String(Number(value) + 1);
-  if (/^[A-Za-z]+$/.test(value)) {
-    const base = value.toLowerCase();
-    if (/^i+$/.test(base)) return `${base}i`;
-    const code = base.charCodeAt(base.length - 1);
-    if (code >= 97 && code < 122) return `${base.slice(0, -1)}${String.fromCharCode(code + 1)}`;
-  }
-  return value;
-}
-
 function renumberFollowingOrderedSiblings(state, fromLineNumber, parsedCurrent, insertedValue) {
   const baseDepth = indentDepth(parsedCurrent.indent);
-  let nextValue = nextOrderedValue(insertedValue);
+  let nextValue = nextOrderedValue(insertedValue, baseDepth);
   const changes = [];
 
   for (let number = fromLineNumber + 1; number <= state.doc.lines; number += 1) {
@@ -283,7 +275,7 @@ function renumberFollowingOrderedSiblings(state, fromLineNumber, parsedCurrent, 
       to: line.from + parsed.indent.length + parsed.marker.length,
       insert: marker,
     });
-    nextValue = nextOrderedValue(nextValue);
+    nextValue = nextOrderedValue(nextValue, baseDepth);
   }
 
   return changes;
@@ -303,13 +295,13 @@ function listBlockRangeAroundLines(state, startLineNumber, endLineNumber) {
   return { start, end };
 }
 
-function renumberOrderedListAroundLines(view, startLineNumber, endLineNumber) {
-  const { start, end } = listBlockRangeAroundLines(view.state, startLineNumber, endLineNumber);
+function orderedListRenumberChanges(state, startLineNumber, endLineNumber) {
+  const { start, end } = listBlockRangeAroundLines(state, startLineNumber, endLineNumber);
   const counters = [];
   const changes = [];
 
   for (let number = start; number <= end; number += 1) {
-    const line = view.state.doc.line(number);
+    const line = state.doc.line(number);
     const parsed = parseListLine(line.text);
     if (!parsed) {
       counters.length = 0;
@@ -331,9 +323,63 @@ function renumberOrderedListAroundLines(view, startLineNumber, endLineNumber) {
     });
   }
 
-  if (changes.length) {
-    dispatchEdits(view, changes);
+  return changes;
+}
+
+function renumberOrderedListAroundLines(view, startLineNumber, endLineNumber) {
+  const changes = orderedListRenumberChanges(view.state, startLineNumber, endLineNumber);
+  if (changes.length) dispatchEdits(view, changes);
+}
+
+function isCodeLine(state, line) {
+  for (let node = syntaxTree(state).resolveInner(line.from, 1); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
   }
+  return false;
+}
+
+export function createOrderedListRenumbering() {
+  return EditorState.transactionFilter.of((transaction) => {
+    if (!transaction.docChanged
+      || !(transaction.isUserEvent('delete') || transaction.isUserEvent('input'))) {
+      return transaction;
+    }
+
+    const changesByPosition = new Map();
+    transaction.changes.iterChanges((fromA, toA, fromB, toB) => {
+      // Ordinary text edits must not reset numbering. Only removal of a list
+      // line boundary triggers automatic renumbering.
+      if (!transaction.startState.doc.sliceString(fromA, toA).includes('\n')) return;
+      const first = transaction.startState.doc.lineAt(fromA).number;
+      const last = transaction.startState.doc.lineAt(toA).number;
+      let removedListRow = false;
+      for (let number = first; number <= last; number += 1) {
+        const line = transaction.startState.doc.line(number);
+        if (parseListLine(line.text)?.isOrdered && !isCodeLine(transaction.startState, line)) {
+          removedListRow = true;
+          break;
+        }
+      }
+      if (!removedListRow) return;
+
+      const state = transaction.state;
+      const start = state.doc.lineAt(fromB).number;
+      const end = state.doc.lineAt(toB).number;
+      for (let number = start; number <= end; number += 1) {
+        const line = state.doc.line(number);
+        if (!isListLine(line.text) || isCodeLine(state, line)) continue;
+        for (const change of orderedListRenumberChanges(state, number, number)) {
+          changesByPosition.set(change.from, change);
+        }
+      }
+    });
+
+    if (!changesByPosition.size) return transaction;
+    return [transaction, {
+      changes: [...changesByPosition.values()].sort((a, b) => a.from - b.from),
+      sequential: true,
+    }];
+  });
 }
 
 export function continueListMarkup(view) {
@@ -355,7 +401,7 @@ export function continueListMarkup(view) {
   }
 
   const indent = indentForDepth(indentDepth(parsed.indent));
-  const insertedValue = nextOrderedValue(parsed.orderedValue);
+  const insertedValue = nextOrderedValue(parsed.orderedValue, indentDepth(parsed.indent));
   const marker = `${insertedValue}${parsed.punctuation}`;
   const insert = `\n${indent}${marker}${parsed.space}`;
   const renumberChanges = renumberFollowingOrderedSiblings(

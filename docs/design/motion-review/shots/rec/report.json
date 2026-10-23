@@ -1,0 +1,42 @@
+[
+  {
+    "file": "motion-chip-end.jpg",
+    "state": null,
+    "size": "1200x900",
+    "zoom": 1,
+    "group": "chip",
+    "issues": [],
+    "frames": {
+      "start": {
+        "file": "motion-chip-start.jpg",
+        "source": "Page.captureScreenshot",
+        "timeMs": 548
+      },
+      "mid": {
+        "file": "motion-chip-mid.jpg",
+        "source": "Page.screencastFrame",
+        "timeMs": 593
+      },
+      "end": {
+        "file": "motion-chip-end.jpg",
+        "source": "Page.captureScreenshot",
+        "timeMs": 1976
+      }
+    },
+    "sampling": {
+      "mode": "action",
+      "step": 1,
+      "action": "click",
+      "raw": "click [data-demo='chip-next']"
+    },
+    "durationMs": 1976,
+    "consistency": {
+      "status": "matched",
+      "reference": "motion-chip-end.jpg",
+      "different": false,
+      "changedPixels": 0,
+      "maxTilePixels": 0,
+      "pixelRatio": 0
+    }
+  }
+]

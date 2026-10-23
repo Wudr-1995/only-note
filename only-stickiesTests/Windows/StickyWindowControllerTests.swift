@@ -18,11 +18,318 @@ private final class IncapableFirstResponderView: NSView {
 }
 
 final class StickyWindowControllerTests: XCTestCase {
-    func testAppliesDefaultFontSizeToEditor() throws {
-        let originalDefaultFontSize = SettingsStore.shared.defaultFontSize
-        SettingsStore.shared.defaultFontSize = 18
-        defer { SettingsStore.shared.defaultFontSize = originalDefaultFontSize }
+    func testVimTogglePersistsPerNoteAndRestoresOnReopen() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        var db = try store.loadDatabase()
+        db.notes[note.id.uuidString] = note
+        try store.saveDatabase(db)
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        XCTAssertFalse(controller.vimEnabled)
+        controller.modeChipButton?.performClick(nil)
+        XCTAssertTrue(controller.vimEnabled)
+        XCTAssertEqual(controller.modeChipButton?.chipLetter, "N")
+        XCTAssertTrue(try XCTUnwrap(controller.editor).vimEnabled)
+        XCTAssertLessThan(try XCTUnwrap(controller.modeChipButton).frame.maxX,
+                          try XCTUnwrap(controller.pinButton).frame.minX)
+        let saved = try XCTUnwrap(store.loadDatabase().notes[note.id.uuidString])
+        XCTAssertTrue(saved.vimEnabled)
+        let reopened = StickyWindowController(note: saved, store: store)
+        defer { reopened.window?.close() }
+        XCTAssertTrue(reopened.vimEnabled)
+        reopened.toggleVim()
+        XCTAssertFalse(try XCTUnwrap(store.loadDatabase().notes[note.id.uuidString]).vimEnabled)
+    }
 
+    // MARK: - Vim mode chip
+
+    func testModeChipIsGhostWhileVimIsOff() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+
+        XCTAssertNil(chip.chipLetter)
+        XCTAssertEqual(chip.layer?.cornerRadius, 3)
+        XCTAssertEqual(chip.layer?.borderWidth, 1)
+        XCTAssertEqual(chip.accessibilityValue() as? String, "Off")
+    }
+
+    func testModeChipFillsWithModeLetterWhenVimIsOn() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+
+        controller.toggleVim()
+
+        XCTAssertEqual(chip.chipLetter, "N")
+        XCTAssertEqual(chip.layer?.borderWidth, 0)
+        XCTAssertNotNil(chip.layer?.backgroundColor)
+        XCTAssertEqual(chip.accessibilityValue() as? String, "N")
+    }
+
+    func testModeChipFollowsReportedVimMode() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        let editor = try XCTUnwrap(controller.editor)
+
+        controller.toggleVim()
+        controller.editor(editor, didChangeVimMode: .insert)
+        XCTAssertEqual(chip.chipLetter, "I")
+
+        controller.editor(editor, didChangeVimMode: .visual)
+        XCTAssertEqual(chip.chipLetter, "V")
+
+        controller.editor(editor, didChangeVimMode: .normal)
+        XCTAssertEqual(chip.chipLetter, "N")
+    }
+
+    func testModeChipClearsWhenVimIsTurnedOff() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        let editor = try XCTUnwrap(controller.editor)
+
+        controller.toggleVim()
+        controller.editor(editor, didChangeVimMode: .insert)
+        XCTAssertEqual(chip.chipLetter, "I")
+
+        controller.toggleVim()
+        XCTAssertNil(chip.chipLetter)
+        XCTAssertNil(controller.vimMode)
+    }
+
+    func testModeChipKeepsTheOldVimButtonSlotAndClearsThePinIcon() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        let pin = try XCTUnwrap(controller.pinButton)
+
+        XCTAssertEqual(chip.frame.width, StickyModeChipButton.chipSize.width)
+        XCTAssertEqual(chip.frame.height, StickyModeChipButton.chipSize.height)
+        XCTAssertLessThan(chip.frame.maxX, pin.frame.minX)
+        // The chip is a status badge, not another icon — it keeps a wider
+        // gap to the icon group than the 4pt icon rhythm.
+        XCTAssertGreaterThanOrEqual(pin.frame.minX - chip.frame.maxX, 8)
+    }
+
+    func testModeChipOffStateKeepsAVisibleOutline() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+
+        XCTAssertEqual(chip.layer?.borderWidth, 1)
+        // separatorColor is black at 9.8%, which is 1.24:1 on every pastel
+        // note — the chip's shape disappears. The hairline has to hold.
+        let alpha = try XCTUnwrap(chip.layer?.borderColor).alpha
+        XCTAssertGreaterThanOrEqual(alpha, 0.3)
+    }
+
+    func testModeChipLetterStaysReadableWhateverAccentIsUsed() throws {
+        let accent = StickyModeChipButton.accent
+        let foreground = StickyModeChipButton.readableForeground(on: accent)
+        let ratio = try contrastRatio(foreground, on: accent)
+        XCTAssertGreaterThanOrEqual(ratio, 4.5)
+    }
+
+    func testReadableForegroundFlipsToInkOnALightAccent() throws {
+        let yellow = NSColor(srgbRed: 0.96, green: 0.70, blue: 0.14, alpha: 1)
+        let ratio = try contrastRatio(StickyModeChipButton.readableForeground(on: yellow), on: yellow)
+        XCTAssertGreaterThanOrEqual(ratio, 4.5)
+    }
+
+    private func contrastRatio(_ foreground: NSColor, on background: NSColor) throws -> Double {
+        let fg = try XCTUnwrap(foreground.usingColorSpace(.sRGB))
+        let bg = try XCTUnwrap(background.usingColorSpace(.sRGB))
+        func linear(_ c: CGFloat) -> Double {
+            c <= 0.03928 ? Double(c) / 12.92 : pow((Double(c) + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ c: NSColor) -> Double {
+            0.2126 * linear(c.redComponent)
+                + 0.7152 * linear(c.greenComponent)
+                + 0.0722 * linear(c.blueComponent)
+        }
+        let values = [luminance(fg), luminance(bg)].sorted { $0 > $1 }
+        return (values[0] + 0.05) / (values[1] + 0.05)
+    }
+
+    // MARK: - Motion
+
+    func testToolbarIconButtonsGivePressFeedback() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+
+        for button in [controller.pinButton, controller.colorButton,
+                       controller.fontButton, controller.moreButton].compactMap({ $0 }) {
+            XCTAssertTrue(
+                button is StickyPressableButton,
+                "\(type(of: button)) 应该带按压反馈"
+            )
+        }
+
+        let pin = try XCTUnwrap(controller.pinButton as? StickyPressableButton)
+        XCTAssertNotNil(pin.layer)
+
+        pin.applyPressState(true)
+        XCTAssertEqual(pin.layer?.opacity, StickyPressableButton.pressedOpacity)
+        XCTAssertEqual(
+            pin.layer?.transform.m11 ?? 1,
+            StickyPressableButton.pressedScale,
+            accuracy: 0.0001
+        )
+
+        pin.applyPressState(false)
+        XCTAssertEqual(pin.layer?.opacity, 1)
+        XCTAssertEqual(pin.layer?.transform.m11 ?? 0, 1, accuracy: 0.0001)
+    }
+
+    /// 记录 action 被调用那一刻按钮的透明度。
+    private final class PressProbe: NSObject {
+        weak var button: StickyPressableButton?
+        private(set) var opacityWhenActionRan: Float?
+
+        @objc func fire(_ sender: Any?) {
+            opacityWhenActionRan = button?.layer?.opacity
+        }
+    }
+
+    /// 回归：按钮点完不能一直半透明。
+    ///
+    /// NSButton 的跟踪循环把 mouse-up 吃掉了，不会转给按钮自己，
+    /// `performClick` 也一次都不来（AppKit 直接发 action）。
+    /// 把恢复挂在 `mouseUp` 上 = 按钮永久停在 0.45。
+    /// 实测见 `docs/design/motion-review/tools/press-click-trace.swift`。
+    func testPressableButtonRestoresOpacityWhenTheClickIsConfirmed() throws {
+        let button = StickyPressableButton(frame: .zero)
+        let probe = PressProbe()
+        probe.button = button
+        button.target = probe
+        button.action = #selector(PressProbe.fire(_:))
+
+        button.applyPressState(true)
+        XCTAssertEqual(button.layer?.opacity, StickyPressableButton.pressedOpacity)
+
+        // AppKit 确认点击时走的就是这条：sendAction。
+        button.sendAction(button.action, to: button.target)
+
+        XCTAssertEqual(
+            probe.opacityWhenActionRan,
+            1,
+            "action 跑的时候按钮必须已经弹回 —— 菜单不能带着半透明按钮弹出"
+        )
+        XCTAssertEqual(button.layer?.opacity, 1)
+        XCTAssertEqual(button.layer?.transform.m11 ?? 0, 1, accuracy: 0.0001)
+        XCTAssertFalse(button.isPressActive)
+    }
+
+    /// 按下之后、点击确认之前，按压反馈必须还在（不然按下去没感觉）。
+    func testPressableButtonKeepsThePressStateUntilTheClickIsConfirmed() {
+        let button = StickyPressableButton(frame: .zero)
+        button.applyPressState(true)
+
+        XCTAssertTrue(button.isPressActive)
+        XCTAssertEqual(button.layer?.opacity, StickyPressableButton.pressedOpacity)
+        XCTAssertEqual(
+            button.layer?.transform.m11 ?? 1,
+            StickyPressableButton.pressedScale,
+            accuracy: 0.0001
+        )
+    }
+
+    /// 兜底：按住拖出按钮外松手，点击不成立，AppKit 不会发 action。
+    func testPressableButtonRestoresOpacityWhenTheMouseLeavesIt() throws {
+        let button = StickyPressableButton(frame: .zero)
+        button.applyPressState(true)
+        XCTAssertEqual(button.layer?.opacity, StickyPressableButton.pressedOpacity)
+
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 0,
+            pressure: 0
+        ))
+        button.mouseExited(with: event)
+
+        XCTAssertEqual(button.layer?.opacity, 1)
+        XCTAssertEqual(button.layer?.transform.m11 ?? 0, 1, accuracy: 0.0001)
+    }
+
+    /// 真按钮也要能恢复：点一下 pin，按钮不能停在半透明。
+    func testToolbarPinButtonRecoversItsOpacityAfterAClick() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let pin = try XCTUnwrap(controller.pinButton as? StickyPressableButton)
+
+        pin.applyPressState(true)
+        XCTAssertEqual(pin.layer?.opacity, StickyPressableButton.pressedOpacity)
+
+        pin.sendAction(pin.action, to: pin.target)
+
+        XCTAssertEqual(pin.layer?.opacity, 1, "点完 pin 之后按钮必须回到不透明")
+        XCTAssertEqual(pin.layer?.transform.m11 ?? 0, 1, accuracy: 0.0001)
+    }
+
+    /// 重复点击不该叠出多余的回弹动画。
+    func testPressableButtonDoesNotReplayTheReleaseWhenItIsAlreadyRestored() {
+        let button = StickyPressableButton(frame: .zero)
+        button.applyPressState(true)
+        button.applyPressState(false)
+        XCTAssertEqual(button.layer?.opacity, 1)
+
+        // 再来一次同样的"松开"，不该重新播一遍回弹。
+        button.applyPressState(false)
+        XCTAssertEqual(button.layer?.opacity, 1)
+        XCTAssertFalse(button.isPressActive)
+    }
+
+    func testModeChipPulsesWhenTheModeChanges() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        let editor = try XCTUnwrap(controller.editor)
+
+        controller.toggleVim()
+        controller.editor(editor, didChangeVimMode: .insert)
+
+        // 旧字母先淡出 90ms，再换字并弹回 180ms。
+        let popped = waitUntil(1.5) {
+            chip.letterView.layer?.animation(forKey: StickyModeChipButton.letterPopKey) != nil
+        }
+        XCTAssertTrue(popped, "模式切换后字母应该有一次弹回")
+        XCTAssertEqual(chip.letterView.text, "I")
+    }
+
+    func testModeChipLetterCrossfadesInsteadOfJumping() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        let editor = try XCTUnwrap(controller.editor)
+
+        controller.toggleVim()
+        controller.editor(editor, didChangeVimMode: .visual)
+
+        // 淡出阶段字母应该先消失，而不是直接换成新字母。
+        let faded = waitUntil(1.5) {
+            (chip.letterView.layer?.opacity ?? 1) < 0.99
+        }
+        XCTAssertTrue(faded, "模式切换时旧字母应该先淡出")
+    }
+
+    private func makeController() throws -> StickyWindowController {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        return StickyWindowController(note: note, store: store)
+    }
+
+    func testAppliesTheNoteFontSizeToTheEditor() throws {
         let storage = try TestStorage()
         let store = try NoteStore(rootURL: storage.url)
         let note = Note(
@@ -30,6 +337,7 @@ final class StickyWindowControllerTests: XCTestCase {
             color: .yellow,
             frame: Frame(origin: .zero, size: CGSize(width: 320, height: 240)),
             pinned: false,
+            fontSize: 18,
             createdAt: Date(),
             modifiedAt: Date()
         )
@@ -38,6 +346,73 @@ final class StickyWindowControllerTests: XCTestCase {
 
         let editor = try XCTUnwrap(controller.editor)
         XCTAssertEqual(editor.fontSize, 18)
+        XCTAssertEqual(controller.currentFontSize, 18)
+    }
+
+    /// 字号是 per-note 的：改一张不能把别的也顶大。
+    ///
+    /// 以前 ⌘+ 改的是全局默认值，于是任何一张便签上按一下，所有便签一起变。
+    func testAdjustingTheFontSizeOnlyAffectsThisSticky() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let date = Date(timeIntervalSince1970: 0)
+        let first = Note(id: UUID(), color: .yellow, frame: .default, pinned: false,
+                         fontSize: 13, createdAt: date, modifiedAt: date)
+        let second = Note(id: UUID(), color: .blue, frame: .default, pinned: false,
+                          fontSize: 13, createdAt: date, modifiedAt: date)
+        var db = try store.loadDatabase()
+        db.notes[first.id.uuidString] = first
+        db.notes[second.id.uuidString] = second
+        try store.saveDatabase(db)
+
+        let controller = StickyWindowController(note: first, store: store)
+        defer { controller.window?.close() }
+        let other = StickyWindowController(note: second, store: store)
+        defer { other.window?.close() }
+
+        controller.adjustFontSize(by: 3)
+
+        XCTAssertEqual(controller.currentFontSize, 16)
+        XCTAssertEqual(other.currentFontSize, 13, "别的便签不该被这张的字号带着走")
+
+        let reloaded = try store.loadDatabase()
+        XCTAssertEqual(reloaded.notes[first.id.uuidString]?.fontSize, 16, "字号要落在这张便签上")
+        XCTAssertEqual(reloaded.notes[second.id.uuidString]?.fontSize, 13)
+    }
+
+    /// 调字号不能去动"新便签初始字号"那份全局值。
+    func testAdjustingTheFontSizeLeavesTheNewStickyDefaultAlone() throws {
+        let original = SettingsStore.shared.newStickyFontSize
+        defer { SettingsStore.shared.newStickyFontSize = original }
+
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = Note(id: UUID(), color: .yellow, frame: .default, pinned: false,
+                        fontSize: 13, createdAt: Date(timeIntervalSince1970: 0),
+                        modifiedAt: Date(timeIntervalSince1970: 0))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.adjustFontSize(by: 2)
+
+        XCTAssertEqual(SettingsStore.shared.newStickyFontSize, original)
+    }
+
+    /// 字号不能越界。
+    func testAdjustingTheFontSizeStaysInsideTheSupportedRange() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = Note(id: UUID(), color: .yellow, frame: .default, pinned: false,
+                        fontSize: 19, createdAt: Date(timeIntervalSince1970: 0),
+                        modifiedAt: Date(timeIntervalSince1970: 0))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.adjustFontSize(by: 5)
+        XCTAssertEqual(controller.currentFontSize, 20)
+
+        controller.adjustFontSize(by: -50)
+        XCTAssertEqual(controller.currentFontSize, 10)
     }
 
     func testInstallsStickyContextMenuOnEditorWebView() throws {
@@ -289,10 +664,14 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertTrue(StickyWindowController.isDecreaseFontSizeShortcut(event))
     }
 
-    func testFontSizeShortcutUpdatesEditorAndDefaultFontSize() throws {
-        let originalDefaultFontSize = SettingsStore.shared.defaultFontSize
-        SettingsStore.shared.defaultFontSize = 13
-        defer { SettingsStore.shared.defaultFontSize = originalDefaultFontSize }
+    /// ⌘+ / ⌘- 只改**这张**便签。
+    ///
+    /// 以前这两个快捷键改的是全局默认值，于是在任何一张便签上按一下，
+    /// 所有便签一起变大变小。字号现在是 per-note 的。
+    func testFontSizeShortcutUpdatesOnlyThisSticky() throws {
+        let originalDefaultFontSize = SettingsStore.shared.newStickyFontSize
+        SettingsStore.shared.newStickyFontSize = 13
+        defer { SettingsStore.shared.newStickyFontSize = originalDefaultFontSize }
 
         let storage = try TestStorage()
         let store = try NoteStore(rootURL: storage.url)
@@ -301,6 +680,7 @@ final class StickyWindowControllerTests: XCTestCase {
             color: .yellow,
             frame: Frame(origin: .zero, size: CGSize(width: 320, height: 240)),
             pinned: false,
+            fontSize: 13,
             createdAt: Date(),
             modifiedAt: Date()
         )
@@ -312,12 +692,13 @@ final class StickyWindowControllerTests: XCTestCase {
         let increase = try makeKeyEvent(characters: "=", keyCode: 24, modifierFlags: [.command])
         XCTAssertTrue(panel.performKeyEquivalent(with: increase))
         XCTAssertEqual(editor.fontSize, 14)
-        XCTAssertEqual(SettingsStore.shared.defaultFontSize, 14)
+        XCTAssertEqual(controller.currentFontSize, 14)
+        XCTAssertEqual(SettingsStore.shared.newStickyFontSize, 13, "不该动「新便签初始字号」那份全局值")
 
         let decrease = try makeKeyEvent(characters: "-", keyCode: 27, modifierFlags: [.command])
         XCTAssertTrue(panel.performKeyEquivalent(with: decrease))
         XCTAssertEqual(editor.fontSize, 13)
-        XCTAssertEqual(SettingsStore.shared.defaultFontSize, 13)
+        XCTAssertEqual(SettingsStore.shared.newStickyFontSize, 13)
     }
 
     func testToggleCollapsedShrinksAndRestoresWindowHeight() throws {
@@ -333,14 +714,91 @@ final class StickyWindowControllerTests: XCTestCase {
         controller.toggleCollapsed()
 
         XCTAssertTrue(controller.isCollapsed)
+        // 折叠现在是一个过程：窗口高度在动画里连续变化，不是瞬间到位。
+        XCTAssertGreaterThan(
+            window.frame.height,
+            (controller.toolbarView?.frame.height ?? 0) + 0.5,
+            "折叠应该有过渡，不该瞬间到位"
+        )
+        waitForCollapseAnimation()
         XCTAssertEqual(window.frame.height, controller.toolbarView?.frame.height ?? 0, accuracy: 0.5)
         XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.collapsed, true)
 
         controller.toggleCollapsed()
 
         XCTAssertFalse(controller.isCollapsed)
+        waitForCollapseAnimation()
         XCTAssertEqual(window.frame.height, expandedFrame.height, accuracy: 0.5)
         XCTAssertEqual(try store.loadDatabase().notes[note.id.uuidString]?.collapsed, false)
+    }
+
+    func testCollapsedTransitionPassesThroughIntermediateHeights() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+        let window = try XCTUnwrap(controller.window)
+        let startHeight = window.frame.height
+
+        controller.toggleCollapsed()
+
+        // 采样动画过程中的高度：应该出现过中间值，而不是只有起点和终点。
+        var samples: [CGFloat] = []
+        for _ in 0..<8 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+            samples.append(window.frame.height)
+        }
+        let intermediates = samples.filter { $0 < startHeight - 0.5 && $0 > 28 + 0.5 }
+        XCTAssertFalse(
+            intermediates.isEmpty,
+            "折叠过程里应该出现中间高度，实际采样：\(samples)"
+        )
+
+        waitForCollapseAnimation()
+        XCTAssertEqual(window.frame.height, 28, accuracy: 0.5)
+    }
+
+    func testCollapsedPreviewTitleFitsBetweenTheTrafficLightsAndTheChip() throws {
+        let controller = try makeController()
+        defer { controller.window?.close() }
+
+        controller.toggleCollapsed()
+        waitForCollapseAnimation()
+
+        let label = try XCTUnwrap(controller.collapsedPreviewLabel)
+        let chip = try XCTUnwrap(controller.modeChipButton)
+        XCTAssertGreaterThan(label.frame.width, 0, "折叠标题应该有一段可见宽度")
+        XCTAssertLessThanOrEqual(
+            label.frame.maxX,
+            chip.frame.minX,
+            "折叠标题不能压到芯片上"
+        )
+        XCTAssertGreaterThan(label.frame.minX, 42, "折叠标题应该排在黄点之后")
+    }
+
+    func testCollapsedPreviewTitleIsVisibleOnANarrowNote() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = Note(
+            id: UUID(),
+            color: .yellow,
+            frame: Frame(origin: .zero, size: CGSize(width: 220, height: 160)),
+            pinned: false,
+            createdAt: Date(),
+            modifiedAt: Date()
+        )
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        controller.toggleCollapsed()
+        waitForCollapseAnimation()
+
+        let label = try XCTUnwrap(controller.collapsedPreviewLabel)
+        // 220pt 是便笺的默认宽度 —— 之前的布局算法在这里算出宽度 0，
+        // 折叠后标题一个字都看不见。
+        XCTAssertGreaterThan(label.frame.width, 0)
     }
 
     func testToolbarExistsWithBuiltInControls() throws {
@@ -424,11 +882,18 @@ final class StickyWindowControllerTests: XCTestCase {
         let storage = try TestStorage()
         let store = try NoteStore(rootURL: storage.url)
         let note = makeNote()
+        // 正文先落盘：编辑器的初始加载是异步的，它会把 currentBody 覆盖成
+        // 磁盘上的内容。直接 applyLoadedBody 的话会被随后的加载抹掉。
+        try store.writeNote(id: note.id, body: "# Folded title\nbody")
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
         let controller = StickyWindowController(note: note, store: store)
         defer { controller.window?.close() }
 
-        controller.applyLoadedBody("# Folded title\nbody")
         controller.toggleCollapsed()
+
+        // 折叠动画期间编辑区是跟着纸一起裁切的，还没到隐藏那一步。
+        XCTAssertEqual(controller.editor?.isHidden, false)
+        waitForCollapseAnimation()
 
         XCTAssertEqual(controller.editor?.isHidden, true)
         XCTAssertEqual(controller.collapsedPreviewLabel?.isHidden, false)
@@ -526,6 +991,21 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertEqual(try store.readNote(id: duplicate.id), "external")
         XCTAssertEqual(controller.currentBody, "local")
         XCTAssertEqual(controller.lastLoadedBody, "local")
+    }
+
+    /// 折叠 180ms、展开 260ms，留足余量。
+    private func waitForCollapseAnimation() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+    }
+
+    /// 轮询等待某个条件成立（动画是异步的，固定 sleep 容易 flaky）。
+    private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        return condition()
     }
 
     private func makeNote() -> Note {

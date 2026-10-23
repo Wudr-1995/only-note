@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "lang": "zh",
+  "round": "01",
+  "nativeViewport": "1180x470",
+  "candidates": [
+    {
+      "source": "00-baseline.html",
+      "baseline": true,
+      "name": "现状",
+      "concept": "今天真实的样子：一条系统浅灰栏压着粉彩纸，块状光标是硬编码的亮粉",
+      "typography": "正文系统字体 13pt；状态条 13pt 纯黑等宽（与正文同重）",
+      "palette": ["#C2E0FF", "#f5f5f5", "#dddddd", "#ff9696", "#0A84FF"],
+      "traits": [
+        "工具栏 VIM 是 9pt 粗体等宽文字按钮，夹在一排 SF Symbol 图标里",
+        "状态条左缩进 18pt，正文左缩进 14pt，错开 4pt",
+        "右下缩放抓手直接压在状态条上",
+        "VIM 文字按钮在纸上的对比度只有 3.25:1"
+      ]
+    },
+    {
+      "source": "01-native-sticky.html",
+      "name": "01 原生便笺",
+      "concept": "把 VIM 模式做成 macOS 便笺自己那种底部细条，纸还是那张纸",
+      "typography": "正文系统字体 13pt；状态条 10pt 等宽，重音降到 600",
+      "palette": ["#C2E0FF", "#A9CFF5", "#0A84FF", "#16181C"],
+      "traits": [
+        "VIM 入口改成 SF Symbol 图标，回归 22pt/4pt 的图标节奏",
+        "模式落在编辑区底部的纸色状态条，占 17pt 布局",
+        "状态条左缩进 14pt，与正文严格对齐；右侧留 18pt 给抓手",
+        "光标由 #ff9696 换成跟随纸面的墨色块",
+        "代价：吃掉 132pt 编辑区里的 17pt"
+      ]
+    },
+    {
+      "source": "02-mode-chip.html",
+      "name": "02 状态芯片",
+      "concept": "模式不进内容区，收进窗口 chrome 的一枚芯片，编辑区一行都不让",
+      "typography": "正文系统字体 13pt；芯片 10pt 粗体等宽字母",
+      "palette": ["#C2E0FF", "#0A84FF", "#ffffff", "#16181C"],
+      "traits": [
+        "VIM 入口与模式读数合并成一枚芯片，占住原来的 VIM 槽位，控件一个都不挪",
+        "关 = 幽灵描边键盘图标；开 = 实心强调色字母 N / I / V",
+        "编辑区不再插入面板，132pt 高度一行都不占",
+        "光标形态承担模式：NORMAL 实心块 / INSERT 细竖线 / VISUAL 选区块",
+        "代价：模式信息离开了手边，切换瞬间的反馈弱"
+      ]
+    },
+    {
+      "source": "03-paper-overlay.html",
+      "name": "03 纸面浮贴",
+      "concept": "模式像一张贴在纸上的小便签浮在内容上，纸的结构一点不动",
+      "typography": "正文系统字体 13pt；浮贴 9.5pt 粗体等宽",
+      "palette": ["#C2E0FF", "#E8F2FF", "#0A84FF", "#16181C"],
+      "traits": [
+        "VIM 入口变成实心药丸开关，开没开一眼看得出",
+        "模式读数是一张浮层卡片，浮在编辑区右下角，不占任何布局",
+        "光标改成跟随纸面的墨色块",
+        "代价：内容写满时浮贴压正文；source 模式下这张贴纸和原始 markdown 混在一起"
+      ]
+    }
+  ]
+}

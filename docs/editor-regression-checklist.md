@@ -187,7 +187,7 @@ Markdown shortcuts:
 | --- | --- |
 | `Cmd+B` / `Cmd+Shift+B` | Toggle bold using `**text**`. |
 | `Cmd+I` / `Cmd+Shift+I` | Toggle italic using `*text*`. |
-| ``Cmd+` `` | Toggle inline code using backticks. |
+| ``Cmd+Option+` `` | Toggle inline code using backticks. |
 | `Cmd+K` / `Cmd+Shift+K` | Insert `[text](url)` link Markdown. |
 | `Cmd+Option+1` | Toggle heading level 1. |
 | `Cmd+Option+2` | Toggle heading level 2. |
@@ -411,7 +411,7 @@ Steps:
 
 - Select `alpha`, press `Cmd+B`; also verify `Cmd+Shift+B` if your keyboard layout requires it.
 - Select `alpha`, press `Cmd+I`; also verify `Cmd+Shift+I` if your keyboard layout requires it.
-- Select `alpha`, press ``Cmd+` ``.
+- Select `alpha`, press ``Cmd+Option+` ``.
 - Select `alpha`, press `Cmd+K`; also verify `Cmd+Shift+K` if your keyboard layout requires it.
 - Put the cursor on a normal line and press `Cmd+Option+1`, `Cmd+Option+2`, and `Cmd+Option+3`.
 - Select two lines and press `Cmd+Shift+.`, `Cmd+Shift+8`, and `Cmd+Shift+7`.
@@ -461,3 +461,9 @@ Decision rule:
 - If a bug reproduces in both WKWebView and Electron, treat it as Editor Web Core.
 - If a bug reproduces only in WKWebView, inspect Swift/WKWebView host and WebKit patches first.
 - If a bug reproduces only in Electron, keep it inside the spike and do not change the product shell.
+
+### Sticky window cycling
+
+- With three visible stickies, press ``Cmd+` `` repeatedly: visit each sticky and wrap around.
+- Press ``Cmd+Shift+` `` to cycle backward. Hidden stickies should be skipped.
+- The shortcuts must work while another app remains active, without changing note text.

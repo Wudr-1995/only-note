@@ -23,6 +23,10 @@ window.__editorSetSourceMode = function(source) {
   window.__editorController?.setMode(source ? EDITOR_MODES.source : EDITOR_MODES.live);
 };
 
+window.__editorSetVimEnabled = function(enabled) {
+  window.__editorController?.setVimEnabled(enabled);
+};
+
 window.__editorSetFontSize = function(size) {
   window.__editorController?.setFontSize(size);
 };

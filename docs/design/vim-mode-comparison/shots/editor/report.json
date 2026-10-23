@@ -1,0 +1,56 @@
+[
+  {
+    "file": "normal.png",
+    "state": "normal",
+    "size": "880x300",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "sourceSplit",
+        "label": "本地页面文件较大或有超长行，适合按功能拆分",
+        "count": 1,
+        "examples": [
+          "codemirror.bundle.js（741 KiB）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "insert.png",
+    "state": "insert",
+    "size": "880x300",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "sourceSplit",
+        "label": "本地页面文件较大或有超长行，适合按功能拆分",
+        "count": 1,
+        "examples": [
+          "codemirror.bundle.js（741 KiB）"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "visual.png",
+    "state": "visual",
+    "size": "880x300",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "sourceSplit",
+        "label": "本地页面文件较大或有超长行，适合按功能拆分",
+        "count": 1,
+        "examples": [
+          "codemirror.bundle.js（741 KiB）"
+        ]
+      }
+    ]
+  }
+]

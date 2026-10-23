@@ -2,11 +2,19 @@ import AppKit
 
 final class StickyPanel: NSPanel {
     weak var stickyController: StickyWindowController?
+    var onCycleWindow: ((Bool) -> Bool)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .keyDown,
+           modifiers == .command || modifiers == [.command, .shift],
+           event.charactersIgnoringModifiers == "`" || event.keyCode == 50,
+           onCycleWindow?(modifiers.contains(.shift)) == true {
+            return true
+        }
         if StickyWindowController.isSourceModeShortcut(event) {
             stickyController?.toggleSourceMode()
             return true
@@ -154,6 +162,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private(set) var currentColor: NoteColor
     private(set) var currentFontFamily: NoteFontFamily
     private(set) var isPinned: Bool
+    private(set) var vimEnabled: Bool
+    /// The Vim mode the editor last reported. `nil` while Vim is off.
+    private(set) var vimMode: StickyVimMode?
     private(set) var isCollapsed: Bool
     private(set) var currentBody = ""
     private(set) var lastLoadedBody = ""
@@ -163,12 +174,20 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private(set) var closeButton: NSButton?
     private(set) var minimizeButton: NSButton?
     private(set) var pinButton: NSButton?
+    private(set) var modeChipButton: StickyModeChipButton?
     private(set) var colorButton: NSButton?
     private(set) var fontButton: NSButton?
     private(set) var moreButton: NSButton?
     private(set) var resizeIndicatorView: StickyResizeIndicatorView?
 
     private var isSourceMode = false
+    /// 折叠 / 展开动画进行中。
+    ///
+    /// 期间编辑区按窗口的实际高度裁切 —— 跟着纸一起缩，而不是先消失。
+    /// 折叠标题也要等动画结束再出现，不然它会在纸还没收完时从底部冒出来。
+    private var isCollapseTransitioning = false
+    /// 是否已经真正折叠到位。
+    private var isFullyCollapsed: Bool { isCollapsed && !isCollapseTransitioning }
     // When true, take first responder as soon as the WKWebView reports ready.
     // Set only for stickies the user just created — restored/reopened stickies
     // leave focus alone so we don't steal it from whichever window is active.
@@ -181,6 +200,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         self.currentColor = note.color
         self.currentFontFamily = note.fontFamily
         self.isPinned = note.pinned
+        self.vimEnabled = note.vimEnabled
         self.isCollapsed = note.collapsed
 
         // NSPanel (not NSWindow) — .nonactivatingPanel is a NSPanel style
@@ -222,9 +242,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         self.resizeIndicatorView = resizeIndicator
         self.editor = editor
         self.editor?.delegate = self
+        editor.setVimEnabled(note.vimEnabled)
         applyColor(note.color)
         editor.setAssetsRootURL(store.assetsURL)
-        editor.setFontSize(SettingsStore.shared.defaultFontSize)
+        // 字号是这张便签自己的，不是全局那份。
+        currentFontSize = note.fontSize
+        editor.setFontSize(note.fontSize)
         editor.setFontFamily(note.fontFamily)
         editor.loadInitial()
         if note.collapsed {
@@ -247,6 +270,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     private func reportFrame() {
         guard !isCollapsed else { return }
+        // 展开动画期间窗口每帧都在变。onFrameChange 会整份重写 db.json，
+        // 逐帧落盘既慢又会把中间尺寸写进数据库 —— 只在动画结束时报一次。
+        guard !isCollapseTransitioning else { return }
         guard let w = window else { return }
         let f = Frame(origin: w.frame.origin, size: w.frame.size)
         onFrameChange?(f)
@@ -302,11 +328,22 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Font size
 
+    /// 改**这张便签**的字号。
+    ///
+    /// 以前这里改的是全局默认值，于是在一张便签上按 ⌘+ 会把别的便签也
+    /// 一起顶大。字号现在是 per-note 的，改完只落在这张便签上。
     func adjustFontSize(by delta: Double) {
-        let current = editor?.fontSize ?? SettingsStore.shared.defaultFontSize
-        SettingsStore.shared.defaultFontSize = current + delta
-        editor?.setFontSize(SettingsStore.shared.defaultFontSize)
+        let next = NoteFontSize.clamp(currentFontSize + delta)
+        guard next != currentFontSize else { return }
+        currentFontSize = next
+        editor?.setFontSize(next)
+        persistPresentation { note in
+            note.fontSize = next
+        }
     }
+
+    /// 这张便签当前的字号。
+    var currentFontSize: Double = NoteFontSize.defaultValue
 
     func setFontFamily(_ family: NoteFontFamily) {
         currentFontFamily = family
@@ -318,6 +355,15 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: - Toolbar
+
+    func toggleVim() {
+        vimEnabled.toggle()
+        if !vimEnabled { vimMode = nil }
+        editor?.setVimEnabled(vimEnabled)
+        persistPresentation { $0.vimEnabled = vimEnabled }
+        updateToolbarState()
+        editor?.focus()
+    }
 
     private func makeToolbar() -> StickyToolbarView {
         let toolbar = StickyToolbarView(frame: .zero)
@@ -350,6 +396,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         toolbar.addSubview(pinButton)
         self.pinButton = pinButton
 
+        let modeChip = StickyModeChipButton(frame: .zero)
+        modeChip.target = self
+        modeChip.action = #selector(toolbarToggleVim(_:))
+        toolbar.addSubview(modeChip)
+        self.modeChipButton = modeChip
+
         let colorButton = makeToolbarButton(symbolName: "paintpalette", accessibilityLabel: "Color")
         colorButton.target = self
         colorButton.action = #selector(toolbarShowColorMenu(_:))
@@ -372,7 +424,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func makeToolbarButton(symbolName: String, accessibilityLabel: String) -> NSButton {
-        let button = NSButton(frame: .zero)
+        let button = StickyPressableButton(frame: .zero)
         button.bezelStyle = .texturedRounded
         button.isBordered = false
         button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityLabel)
@@ -404,9 +456,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             x: 0,
             y: 0,
             width: bounds.width,
-            height: isCollapsed ? 0 : max(0, bounds.height - toolbarHeight)
+            height: isFullyCollapsed ? 0 : max(0, bounds.height - toolbarHeight)
         )
-        editor?.isHidden = isCollapsed
+        editor?.isHidden = isFullyCollapsed
         resizeIndicatorView?.isHidden = isCollapsed
 
         let buttonSize: CGFloat = 22
@@ -421,10 +473,27 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             button.frame = NSRect(x: trailingX, y: buttonY, width: buttonSize, height: buttonSize)
             trailingX -= buttonSize + 4
         }
+        // The mode chip keeps the slot the old "VIM" text button used. It
+        // sits 10pt clear of the pin icon so it reads as a status badge
+        // rather than another toolbar icon.
+        let chipSize = StickyModeChipButton.chipSize
+        let chipX = trailingX - 8
+        modeChipButton?.frame = NSRect(
+            x: chipX,
+            y: (toolbarHeight - chipSize.height) / 2,
+            width: chipSize.width,
+            height: chipSize.height
+        )
+        // The collapsed title lives in the gap between the yellow traffic
+        // light (ends at x=42) and the chip. It used to be laid out at
+        // x=80 with a width computed from the icon group's trailing edge,
+        // which came out 0 wide on a 220pt note — and x=80 sat on top of
+        // the chip anyway. The title now fills the actual gap.
+        let previewLeft: CGFloat = 46
         collapsedPreviewLabel?.frame = NSRect(
-            x: 80,
+            x: previewLeft,
             y: 4,
-            width: max(0, trailingX - 88),
+            width: max(0, chipX - previewLeft - 4),
             height: toolbarHeight - 8
         )
         resizeIndicatorView?.frame = NSRect(
@@ -439,10 +508,13 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private func updateToolbarState() {
         let backgroundColor = NoteColorBridge.nsColor(for: currentColor)
         toolbarView?.layer?.backgroundColor = backgroundColor.cgColor
-        collapsedPreviewLabel?.isHidden = !isCollapsed
+        collapsedPreviewLabel?.isHidden = !isFullyCollapsed
         collapsedPreviewLabel?.stringValue = collapsedPreviewText
         collapsedPreviewLabel?.backgroundColor = backgroundColor
         pinButton?.contentTintColor = isPinned ? .controlAccentColor : .secondaryLabelColor
+        // The chip shows the live mode. Until the editor reports one, fall
+        // back to NORMAL — which is where Vim always starts.
+        modeChipButton?.vimMode = vimEnabled ? (vimMode ?? .normal) : nil
     }
 
     @objc private func toolbarClose(_ sender: NSButton) {
@@ -455,6 +527,10 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func toolbarTogglePin(_ sender: NSButton) {
         togglePin()
+    }
+
+    @objc private func toolbarToggleVim(_ sender: NSButton) {
+        toggleVim()
     }
 
     @objc private func toolbarShowColorMenu(_ sender: NSButton) {
@@ -590,6 +666,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc func toggleSourceMode() {
+        guard !vimEnabled else { return }
         isSourceMode.toggle()
         editor?.setSourceMode(isSourceMode)
     }
@@ -660,6 +737,16 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         window?.orderOut(nil)
     }
 
+    /// 切换存储位置前把内容先落盘。
+    ///
+    /// 编辑器的最后一次 change 消息可能还没到（WebView 那边是异步的），
+    /// 直接把控制器丢掉会丢掉最后几个字。
+    func flushContentToDisk() {
+        let body = currentBody
+        guard (try? store.readNote(id: noteID)) != body else { return }
+        try? store.writeNote(id: noteID, body: body)
+    }
+
     // MARK: - Context menu helpers
 
     func persistColor(_ color: NoteColor) {
@@ -710,30 +797,65 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         if expandedFrameBeforeCollapse == nil {
             expandedFrameBeforeCollapse = window.frame
         }
-        setWindowHeight(Self.collapsedWindowHeight, animated: animated)
-        layoutContent()
+        setWindowHeight(Self.collapsedWindowHeight, animated: animated) { [weak self] in
+            guard let self else { return }
+            self.isCollapseTransitioning = false
+            self.layoutContent()
+            self.updateToolbarState()
+        }
     }
 
     private func restoreExpandedWindow() {
         guard let window else { return }
         let target = expandedFrameBeforeCollapse ?? window.frame
         expandedFrameBeforeCollapse = nil
-        window.setFrame(target, display: true, animate: false)
+        isCollapseTransitioning = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.expandDuration
+            // 进入用减速曲线：内容落到位时是稳住的，不是甩进来的。
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(target, display: true)
+        }, completionHandler: { [weak self] in
+            // 兜底：动画被打断或窗口先一步关掉时，把几何钉到目标值，
+            // 不然 isCollapsed 和窗口实际高度会永久对不上。
+            window.setFrame(target, display: true, animate: false)
+            self?.isCollapseTransitioning = false
+            self?.layoutContent()
+            self?.updateToolbarState()
+            self?.reportFrame()
+        })
         layoutContent()
-        reportFrame()
     }
 
-    private func setWindowHeight(_ height: CGFloat, animated: Bool) {
+    private func setWindowHeight(_ height: CGFloat, animated: Bool, completion: (() -> Void)? = nil) {
         guard let window else { return }
         var frame = window.frame
         frame.origin.y = frame.maxY - height
         frame.size.height = height
-        window.setFrame(frame, display: true, animate: animated)
+        if animated {
+            isCollapseTransitioning = true
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = Self.collapseDuration
+                // 离开用加速曲线：纸加速收走，最后一下是"啪"地合上。
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                window.animator().setFrame(frame, display: true)
+            }, completionHandler: {
+                window.setFrame(frame, display: true, animate: false)
+                completion?()
+            })
+        } else {
+            window.setFrame(frame, display: true, animate: false)
+            completion?()
+        }
         layoutContent()
     }
 
     private static let toolbarHeight: CGFloat = 28
     private static let collapsedWindowHeight: CGFloat = toolbarHeight
+    /// 折叠（内容离开）的时长。
+    private static let collapseDuration: TimeInterval = 0.18
+    /// 展开（内容进入）的时长。离开比进入快，比例落在 motion.md 的 60–70%。
+    private static let expandDuration: TimeInterval = 0.26
 
     func revealInFinder() {
         let url = (try? store.noteURL(for: noteID)) ?? URL(fileURLWithPath: "/")
@@ -755,6 +877,11 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 }
 
 extension StickyWindowController: MarkdownEditorDelegate {
+    func editor(_ editor: MarkdownEditor, didChangeVimMode mode: StickyVimMode?) {
+        vimMode = mode
+        updateToolbarState()
+    }
+
     func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
         currentBody = content
         updateToolbarState()

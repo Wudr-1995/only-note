@@ -1,0 +1,23 @@
+[
+  {
+    "file": "page-mid80.png",
+    "state": null,
+    "size": "1200x900",
+    "zoom": 1,
+    "group": "mid80",
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "nestedCards",
+        "label": "卡片里套卡片",
+        "count": 4,
+        "examples": [
+          "div#color-now-mini.mini「会议纪要 周四 14:00 · 三方对齐」（外层 div.pane.now）",
+          "div#color-next-mini.mini「会议纪要 周四 14:00 · 三方对齐」（外层 div.pane.next）",
+          "div#fold-now-mini.mini「待办 · 修折叠动画 · 给芯片加脉冲」（外层 div.pane.now）"
+        ]
+      }
+    ]
+  }
+]
