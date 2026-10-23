@@ -3,6 +3,10 @@
 这一轮做的是上一轮评估里挑出来的三项：**① 打字写入节流**、**③ 欢迎页**、
 **④ Undo 菜单**。没有做「真机冒烟脚本」（用户明确不选）。
 
+> **事故记录（2026-10-23 13:11）**：这一轮的第一版实现把用户真实的 notes 库
+> 清成了 0 字节。根因、修复和回归测试见文末「事故：便签被清空」一节。
+> 交付给用户的 DMG（13:17 那版）带着这个 bug，后来重出了一版修好的。
+
 ---
 
 ## ① 打字写入：节流 + 只写 .md
@@ -186,3 +190,91 @@ kernel: (Sandbox) System Policy: only-stickies(25062) deny(1) file-read-data
 
 > 这个不影响出货：装好的 App 是 ad-hoc 签名的，TCC 能算出 designated
 > requirement，用户的第一次访问会正常弹授权框。
+
+---
+
+## 事故：便签被清空（2026-10-23 13:11）
+
+### 发生了什么
+
+用户真实的 notes 库（iCloud Drive）里，所有 `notes/<uuid>.md` 变成 **0 字节**。
+`fileproviderctl evaluate` 读到的元数据：
+
+```
+documentSize = 0;
+contentModificationDate = "2026-10-23 05:11:46 +0000";   // = 13:11:46 台北
+creationDate          = "2026-10-23 05:11:46 +0000";      // 同样是 13:11:46
+isUploaded = 1;
+```
+
+`creationDate` == `contentModificationDate` → 文件是被**整个替换**的
+（原子写 = 写临时文件 + rename），不是被截断。
+
+### 根因
+
+这一轮把「flush 落盘」接到了三个新地方：
+
+| 触发点 | 以前 | 现在 |
+|---|---|---|
+| 换存储位置 | 会 flush | 会 flush |
+| 关掉便签 | **不会** | 会 flush |
+| App 退出 | **不会** | 会 flush |
+
+而 flush 写的是 `currentBody` —— **编辑器还没加载完时它是空的**。
+
+更要命的是：**单元测试的宿主就是那个 App 本体**。`xcodebuild test` 会：
+
+1. 按用户的设置打开**真实的** notes 库（`AppDelegate.applicationDidFinishLaunching`
+   解析用户的存储书签 → `restoreAllNotes()` 给每条便签建一个控制器）
+2. 跑完全部用例
+3. 退出 → `applicationWillTerminate` → `flushAllPendingContent()`
+   → 给每条便签的控制器 flush 一次
+
+测试宿主里那些 WKWebView 往往还没 ready（`lastKnownDiskBody` 还是 nil），
+于是 `currentBody`（空）被写进了每一条便签文件。
+
+**整个测试过程持续了几轮，13:11:46 那次退出把全部便签清成了 0 字节。**
+
+### 修法
+
+**一、没从磁盘读到过内容，就不许写盘。**
+
+```swift
+private func writeContentToDisk() {
+    pendingContentWrite = nil
+    // 编辑器还没起来的时候 currentBody 是空的。
+    // 这时候 flush 一下就是把用户的便签清空。
+    guard let knownDiskBody = lastKnownDiskBody else { return }
+    let body = currentBody
+    guard body != knownDiskBody else { return }
+    ...
+}
+```
+
+`lastKnownDiskBody` 在 `editorDidBecomeReady` 读到磁盘内容时置上
+（并且在 `applyLoadedBody` 里同步更新）。**落盘前必须先知道磁盘上原本是什么。**
+
+**二、跑测试不许碰用户的真实库。**
+
+```swift
+static var isRunningUnderTests: Bool {
+    ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || NSClassFromString("XCTestCase") != nil
+}
+```
+
+为真时 `AppDelegate` 一律用临时目录，真实库一根手指都不碰。
+
+### 回归测试
+
+- `testFlushingBeforeTheEditorLoadsNeverEmptiesTheNote`
+  —— 编辑器没 ready 就 flush，便签内容必须原封不动
+- 其余节流测试的造景函数补上了 `applyLoadedBody("")` ——
+  模拟"编辑器已经读过磁盘内容"，否则新规则下根本不会写盘
+
+### 教训
+
+- **测试宿主就是 App 本体**，它会打开用户的真实数据。跑测试前必须先隔离。
+  这一条我前面几轮就记在 Blocker 里了，一直没做，代价是用户的真实数据。
+- **任何"把内存里的东西写回磁盘"的路径，都要先确认内存里的东西是有效的。**
+  空字符串是最危险的"有效值" —— 它看起来像个合法的正文。

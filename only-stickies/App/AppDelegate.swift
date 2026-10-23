@@ -10,22 +10,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Build window manager
-        let resolved = SettingsStore.shared.resolveStorageBookmark()
-        let storageURL = resolved ?? SettingsStore.shared.notesRootURL
-        if resolved != nil {
-            _ = storageURL.startAccessingSecurityScopedResource()
-        }
         let store: NoteStore
-        do {
-            // 老库没有 fontSize 字段，解码时用当时那份全局值顶上，
-            // 已有便签的字号才不会在升级后跳掉。
-            store = try NoteStore(
-                rootURL: storageURL,
-                legacyFontSize: SettingsStore.shared.newStickyFontSize
-            )
-        } catch {
-            NSLog("Failed to init NoteStore: \(error)")
-            return
+        if Self.isRunningUnderTests {
+            // 测试宿主就是那个 App —— 它会按用户设置打开**真实的** notes 库。
+            // 测试跑完宿主退出时会 flush 一遍，于是测试期间在真实库里产生的
+            // 一切副作用都会落到用户的文件上。
+            // （2026-10-23 就这么把用户所有便签清空了。）
+            // 测试期间一律用临时目录，真实库一根手指都不碰。
+            let testRoot = FileManager.default.temporaryDirectory
+                .appendingPathComponent("only-stickies-tests-\(UUID().uuidString)")
+            do {
+                store = try NoteStore(
+                    rootURL: testRoot,
+                    legacyFontSize: SettingsStore.shared.newStickyFontSize
+                )
+            } catch {
+                NSLog("Failed to init NoteStore for tests: \(error)")
+                return
+            }
+        } else {
+            let resolved = SettingsStore.shared.resolveStorageBookmark()
+            let storageURL = resolved ?? SettingsStore.shared.notesRootURL
+            if resolved != nil {
+                _ = storageURL.startAccessingSecurityScopedResource()
+            }
+            do {
+                // 老库没有 fontSize 字段，解码时用当时那份全局值顶上，
+                // 已有便签的字号才不会在升级后跳掉。
+                store = try NoteStore(
+                    rootURL: storageURL,
+                    legacyFontSize: SettingsStore.shared.newStickyFontSize
+                )
+            } catch {
+                NSLog("Failed to init NoteStore: \(error)")
+                return
+            }
         }
         let wm = WindowManager(store: store)
         self.windowManager = wm
@@ -92,6 +111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false   // keep app running when all windows close
+    }
+
+    /// 现在是不是跑在 XCTest 里。
+    ///
+    /// 单元测试的宿主就是这个 App，本体（不是 mock）—— 它会按用户设置
+    /// 打开真实的 notes 库。测试期间必须把真实库隔开。
+    static var isRunningUnderTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
     }
 
     /// 退出前把还没落盘的内容写下去。

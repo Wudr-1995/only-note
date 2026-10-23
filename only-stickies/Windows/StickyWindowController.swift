@@ -755,8 +755,15 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     /// 每敲一个字走一遍。
     private func writeContentToDisk() {
         pendingContentWrite = nil
+        // **还没从磁盘上读到过内容，就不许写。**
+        //
+        // 编辑器还没起来的时候（刚打开、网页还在加载）`currentBody` 是空的。
+        // 这时候 flush 一下就是把用户的便签**清空**。
+        // 以前 flush 只在换存储位置时调用，碰上的机会少；现在退出、关窗
+        // 都会 flush，机会就多了 —— 一次测试跑完就能把真实笔记全抹掉。
+        guard let knownDiskBody = lastKnownDiskBody else { return }
         let body = currentBody
-        guard body != lastKnownDiskBody else { return }
+        guard body != knownDiskBody else { return }
         do {
             try store.writeNote(id: noteID, body: body)
             lastKnownDiskBody = body
@@ -1016,6 +1023,10 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
         do {
             let body = try store.readNote(id: noteID)
+            // 先把磁盘上这份记成"已知"，落盘前拿它比对。
+            // 记不上就等于还没读过磁盘，那种情况下不许写盘 ——
+            // 空内容会把用户的便签清空。
+            lastKnownDiskBody = body
             // 编辑器还没起来的时候用户没法打字（输入框根本还不存在），
             // 但万一有本地内容，先保住本地那份，别用磁盘上的旧版本盖掉。
             if currentBody == lastLoadedBody {

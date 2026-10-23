@@ -1091,6 +1091,30 @@ final class StickyWindowControllerTests: XCTestCase {
         XCTAssertEqual(try store.readNote(id: note.id), "pending")
     }
 
+    /// **编辑器还没加载完的时候，绝不能把空内容写进用户的便签。**
+    ///
+    /// 刚打开便签时网页还在加载，`currentBody` 是空的。以前 flush 拿它
+    /// 直接写盘 —— 结果就是**把用户的便签清空**。
+    ///
+    /// 2026-10-23 出过一次真实事故：`xcodebuild test` 的宿主就是那个 App，
+    /// 它按用户设置打开了真实的 notes 库，测试跑完宿主退出时 flush 了一遍，
+    /// 用户所有便签被清成 0 字节。
+    func testFlushingBeforeTheEditorLoadsNeverEmptiesTheNote() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.writeNote(id: note.id, body: "用户的原始内容")
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        defer { controller.window?.close() }
+
+        // 编辑器还没 ready（网页没加载完），currentBody 还是空的。
+        controller.flushContentToDisk()
+
+        XCTAssertEqual(try store.readNote(id: note.id), "用户的原始内容",
+                       "编辑器没加载完就 flush，会把便签清空")
+    }
+
     // MARK: - Own writes vs. external writes
 
     /// 自己刚写出去的那一版被读回来，不算外部改动。
@@ -1149,6 +1173,10 @@ final class StickyWindowControllerTests: XCTestCase {
         try store.writeNote(id: note.id, body: "")
         try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
         let controller = StickyWindowController(note: note, store: store)
+        // 模拟"编辑器已经把磁盘上的内容读进来了"。
+        // 没读进来之前是不许写盘的 —— 那时候 currentBody 是空的，
+        // 写下去就是把用户的便签清空。
+        controller.applyLoadedBody("")
         return (controller, store, note)
     }
 
