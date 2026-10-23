@@ -67,8 +67,122 @@ final class only_stickiesTests: XCTestCase {
         XCTAssertEqual(closeItem.action, NSSelectorFromString("closeStickyFromMenu:"))
     }
 
+    // MARK: - Undo / Redo
+
+    /// Undo / Redo 必须打到编辑器自己的历史上。
+    ///
+    /// 以前这两个菜单项用的是 `undo:` / `redo:` —— NSUndoManager 的。
+    /// 编辑器的历史在 CodeMirror 6 的网页里，两边完全不通，菜单里的
+    /// Undo 按下去编辑器里的字一点没变。
+    func testEditMenuUndoAndRedoRouteThroughTheAppDelegate() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let windowManager = WindowManager(store: store)
+        let appDelegate = AppDelegate()
+
+        let menu = AppDelegate.buildMainMenu(windowManager: windowManager, appDelegate: appDelegate)
+        let editMenu = try XCTUnwrap(menu.item(withTitle: "Edit")?.submenu)
+
+        let undo = try XCTUnwrap(editMenu.item(withTitle: "Undo"))
+        XCTAssertEqual(undo.keyEquivalent, "z")
+        XCTAssertEqual(undo.target as? AppDelegate, appDelegate)
+        XCTAssertEqual(undo.action, NSSelectorFromString("editUndo:"))
+
+        let redo = try XCTUnwrap(editMenu.item(withTitle: "Redo"))
+        XCTAssertEqual(redo.keyEquivalent, "Z")
+        XCTAssertEqual(redo.target as? AppDelegate, appDelegate)
+        XCTAssertEqual(redo.action, NSSelectorFromString("editRedo:"))
+    }
+
+    /// 没有 appDelegate 的时候退回响应链。
+    func testEditMenuFallsBackToTheResponderChainWithoutAnAppDelegate() throws {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let windowManager = WindowManager(store: store)
+
+        let menu = AppDelegate.buildMainMenu(windowManager: windowManager)
+        let editMenu = try XCTUnwrap(menu.item(withTitle: "Edit")?.submenu)
+
+        let undo = try XCTUnwrap(editMenu.item(withTitle: "Undo"))
+        XCTAssertEqual(undo.action, NSSelectorFromString("undo:"))
+        XCTAssertNil(undo.target)
+    }
+
+    /// 编辑器上报的历史状态要能读出来 —— Edit 菜单靠它决定灰不灰。
+    func testMarkdownEditorReadsTheHistoryStatePayload() throws {
+        let state = try XCTUnwrap(MarkdownEditor.historyState(from: ["canUndo": true, "canRedo": false]))
+        XCTAssertTrue(state.canUndo)
+        XCTAssertFalse(state.canRedo)
+
+        XCTAssertNil(MarkdownEditor.historyState(from: ["canUndo": true]))
+        XCTAssertNil(MarkdownEditor.historyState(from: [:]))
+    }
+
+    // MARK: - Onboarding
+
+    /// 欢迎页要教怎么建便签。
+    ///
+    /// 这一页以前只教选目录 —— 用户看完还是不知道怎么用这个 App。
+    func testOnboardingTeachesTheNewStickyShortcut() {
+        let keys = OnboardingView.shortcutHints.map(\.keys)
+        XCTAssertTrue(keys.contains("⌘⇧N"), "欢迎页必须告诉用户 ⌘⇧N 能建便签")
+        XCTAssertTrue(
+            OnboardingView.shortcutHints.contains { $0.action == "New sticky" }
+        )
+    }
+
+    /// 挑完目录要立刻记住 —— 以前只存书签但不重载，用户挑的目录要等到
+    /// 下次启动才真的用上。
+    func testPickingAFolderStoresTheBookmarkRightAway() throws {
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("only-stickies-onboarding-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        OnboardingActions.applyStorageLocation(folder, settings: settings)
+
+        XCTAssertEqual(settings.resolveStorageBookmark()?.standardizedFileURL.path,
+                       folder.standardizedFileURL.path)
+    }
+
+    /// 选"用默认位置"要把书签清掉。
+    func testChoosingTheDefaultLocationClearsTheBookmark() throws {
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("only-stickies-onboarding-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        OnboardingActions.applyStorageLocation(folder, settings: settings)
+
+        OnboardingActions.applyStorageLocation(nil, settings: settings)
+
+        XCTAssertNil(settings.resolveStorageBookmark())
+    }
+
+    /// 引导结束就要标记完成 —— 以前要等点按钮才置位，
+    /// 关掉窗口重开，欢迎页又来一遍。
+    func testFinishingOnboardingMarksItAsDone() throws {
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+
+        XCTAssertFalse(settings.hasOnboarded)
+        OnboardingActions.finish(settings: settings)
+        XCTAssertTrue(settings.hasOnboarded)
+    }
+
+    private func makeIsolatedDefaults() throws -> (UserDefaults, String) {
+        let suite = "only-stickies-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        return (defaults, suite)
+    }
+
     func testEditorFontSizeVariableAlsoAppliesToCursorLayer() throws {
-        let css = try String(contentsOfFile: editorResourcePath("editor.css"), encoding: .utf8)
+        let css = try String(contentsOf: try editorResourceURL(), encoding: .utf8)
 
         XCTAssertTrue(css.contains(".sticky-editor .cm-editor {"))
         XCTAssertTrue(css.contains(".sticky-editor .cm-cursorLayer,\n.sticky-editor .cm-cursor {"))
@@ -148,6 +262,23 @@ final class only_stickiesTests: XCTestCase {
         }
         XCTAssertEqual(preferredFileName, "Screenshot.png")
         XCTAssertEqual(Array(data.prefix(8)), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    }
+
+    /// 找到编辑器样式表。
+    ///
+    /// 优先读 **app bundle 里的那份**。测试宿主就是那个 App，bundle 里的
+    /// editor.css 跟源码树里的是同一个文件。
+    ///
+    /// 以前直接读源码树的路径 —— 仓库正好在 `~/Documents` 下面，而
+    /// Release 的测试宿主是**未签名**的（跑测试要关掉签名，不然注入的
+    /// 测试 bundle 跟主程序 Team ID 不一致）。macOS 的 TCC 对没有签名的
+    /// 进程算不出 designated requirement，于是直接拒绝读 Documents 文件夹，
+    /// 测试挂在 "Operation not permitted" 上。
+    private func editorResourceURL() throws -> URL {
+        if let bundled = Bundle.main.url(forResource: "editor", withExtension: "css") {
+            return bundled
+        }
+        return URL(fileURLWithPath: editorResourcePath("editor.css"))
     }
 
     private func editorResourcePath(_ fileName: String) -> String {

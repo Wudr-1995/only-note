@@ -168,6 +168,18 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private(set) var isCollapsed: Bool
     private(set) var currentBody = ""
     private(set) var lastLoadedBody = ""
+    /// 最后一次已知的磁盘内容。
+    ///
+    /// 用来分辨"磁盘变了"和"这是我们自己写出去的那一版"。以前靠一个
+    /// 0.5 秒的时间窗来判断 —— 那半秒里真正的外部改动会被静默吞掉。
+    /// 现在比内容：写出去的那一版被读回来，内容一样，就不是外部改动。
+    private var lastKnownDiskBody: String?
+    /// 待落盘的正文写入任务。
+    private var pendingContentWrite: DispatchWorkItem?
+    /// 上一次正文真正写盘的时间。
+    private var lastContentWriteAt: Date = .distantPast
+    /// 待写回 db.json 的元数据任务。
+    private var pendingMetadataWrite: DispatchWorkItem?
     private var expandedFrameBeforeCollapse: NSRect?
     private(set) var toolbarView: StickyToolbarView?
     private(set) var collapsedPreviewLabel: NSTextField?
@@ -256,6 +268,29 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         layoutContent()
 
         StickyContextMenu.install(on: window, controller: self)
+        registerNoteInDatabaseIfMissing()
+    }
+
+    /// 兜底：这张便签不在 db.json 里（比如直接从文件打开的）。
+    ///
+    /// 以前是每次打字都检查一遍 —— 那次检查顺带把整个 db.json 重写一遍。
+    /// 现在只在开窗时检查一次。
+    private func registerNoteInDatabaseIfMissing() {
+        guard let db = try? store.loadDatabase() else { return }
+        guard db.notes[noteID.uuidString] == nil else { return }
+        let frame: Frame = (window?.frame).map {
+            Frame(origin: $0.origin, size: $0.size)
+        } ?? Frame.defaultCentered(on: ScreenHelper.activeScreen())
+        var updated = db
+        updated.notes[noteID.uuidString] = Note(
+            id: noteID,
+            color: SettingsStore.shared.defaultColor,
+            frame: frame,
+            pinned: false,
+            createdAt: Date(),
+            modifiedAt: Date()
+        )
+        try? store.saveDatabase(updated)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -266,6 +301,13 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
         layoutContent()
         reportFrame()
+    }
+
+    /// 焦点离开这张便签了。
+    ///
+    /// 这时候把内容落盘 —— 别让内存里的字悬着，用户可能直接 Cmd-Q。
+    func windowDidResignKey(_ notification: Notification) {
+        flushContentToDisk()
     }
 
     private func reportFrame() {
@@ -671,16 +713,98 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         editor?.setSourceMode(isSourceMode)
     }
 
+    // MARK: - Content persistence
+
+    /// 正文落盘的节奏。
+    ///
+    /// - 停手 `contentIdleDelay` 秒就写 —— 边想边写的人感觉不到延迟。
+    /// - 一直不停打字的话，最多每 `contentMaxDelay` 秒写一次 ——
+    ///   不然一个长句子里能写十几遍。
+    ///
+    /// 写成 `var` 是为了让测试能把它们调短。
+    static var contentIdleDelay: TimeInterval = 0.4
+    static var contentMaxDelay: TimeInterval = 2.0
+    /// 元数据（db.json 里的 modifiedAt）停手多久之后才写。
+    ///
+    /// 正文落盘就够了，modifiedAt 只是给排序用的。写得太勤只是在
+    /// iCloud 上白白制造文件事件。
+    static var metadataDelay: TimeInterval = 5.0
+
+    /// 收到一次正文变化之后的落盘排程。
+    private func scheduleContentWrite() {
+        pendingContentWrite?.cancel()
+        pendingMetadataWrite?.cancel()
+
+        let now = Date()
+        let sinceLastWrite = now.timeIntervalSince(lastContentWriteAt)
+        let delay = sinceLastWrite >= Self.contentMaxDelay ? 0 : Self.contentIdleDelay
+
+        let contentWrite = DispatchWorkItem { [weak self] in self?.writeContentToDisk() }
+        pendingContentWrite = contentWrite
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: contentWrite)
+
+        let metadataWrite = DispatchWorkItem { [weak self] in self?.writeModifiedAtToDisk() }
+        pendingMetadataWrite = metadataWrite
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.metadataDelay, execute: metadataWrite)
+    }
+
+    /// 把正文写进 .md。
+    ///
+    /// 只写 .md —— db.json 是元数据索引，正文改动跟它没关系。
+    /// 以前这里是「写 .md + 读整个 db.json + 重写整个 db.json」三件事，
+    /// 每敲一个字走一遍。
+    private func writeContentToDisk() {
+        pendingContentWrite = nil
+        let body = currentBody
+        guard body != lastKnownDiskBody else { return }
+        do {
+            try store.writeNote(id: noteID, body: body)
+            lastKnownDiskBody = body
+            // 编辑器里的内容已经安全躺在磁盘上了 —— 之后外部再改这份文件，
+            // 就可以直接接受，不用当成冲突。
+            lastLoadedBody = body
+            lastContentWriteAt = Date()
+        } catch {
+            NSLog("Failed to write note: \(error)")
+        }
+    }
+
+    /// 把"最后修改时间"写回 db.json。
+    private func writeModifiedAtToDisk() {
+        pendingMetadataWrite = nil
+        do {
+            try store.updateNote(id: noteID) { $0.modifiedAt = Date() }
+        } catch {
+            NSLog("Failed to persist modifiedAt: \(error)")
+        }
+    }
+
     // MARK: - External content reconciliation
 
     func applyLoadedBody(_ body: String) {
         currentBody = body
         lastLoadedBody = body
+        lastKnownDiskBody = body
         editor?.setContent(body)
         updateToolbarState()
     }
 
     func reconcileExternalBody(_ diskBody: String) -> StickyExternalChangeResult {
+        // 磁盘内容没变 —— 这不是外部改动，编辑器一根手指都不用动。
+        //
+        // 以前这里靠一个 0.5 秒的时间窗来分辨"自己的写入"和"外部改动"。
+        // 代价是那半秒里真·外部的改动会被静默吞掉，用户根本不知道
+        // 自己的便签跟外面不一致了。现在比内容，一次都不漏。
+        let diskChanged = diskBody != lastKnownDiskBody
+        lastKnownDiskBody = diskBody
+
+        guard diskChanged else {
+            if diskBody == currentBody {
+                lastLoadedBody = currentBody
+            }
+            return .synced
+        }
+
         let decision = NoteConflictResolver.decide(
             lastLoaded: lastLoadedBody,
             current: currentBody,
@@ -705,6 +829,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         switch resolution {
         case .keepMine:
             try store.writeNote(id: noteID, body: currentBody)
+            lastKnownDiskBody = currentBody
             lastLoadedBody = currentBody
             return nil
         case .useDiskVersion:
@@ -717,6 +842,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             }
             let duplicate = try store.duplicateNote(from: note, body: diskBody)
             try store.writeNote(id: noteID, body: currentBody)
+            lastKnownDiskBody = currentBody
             lastLoadedBody = currentBody
             return duplicate
         }
@@ -734,30 +860,30 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func closeSticky() {
+        // 收起来之前先把内存里的字落盘 —— 免得关掉之后那一段只存在于内存。
+        flushContentToDisk()
         window?.orderOut(nil)
     }
 
-    /// 切换存储位置前把内容先落盘。
+    /// 把还没落盘的内容立刻写下去。
     ///
+    /// 切换存储位置、关闭窗口、App 退出前都要走这一趟。
     /// 编辑器的最后一次 change 消息可能还没到（WebView 那边是异步的），
     /// 直接把控制器丢掉会丢掉最后几个字。
     func flushContentToDisk() {
-        let body = currentBody
-        guard (try? store.readNote(id: noteID)) != body else { return }
-        try? store.writeNote(id: noteID, body: body)
+        pendingContentWrite?.cancel()
+        pendingContentWrite = nil
+        pendingMetadataWrite?.cancel()
+        pendingMetadataWrite = nil
+        writeContentToDisk()
+        writeModifiedAtToDisk()
     }
 
     // MARK: - Context menu helpers
 
     func persistColor(_ color: NoteColor) {
         do {
-            var db = try store.loadDatabase()
-            if var note = db.notes[noteID.uuidString] {
-                note.color = color
-                note.modifiedAt = Date()
-                db.notes[noteID.uuidString] = note
-                try store.saveDatabase(db)
-            }
+            try store.updateNote(id: noteID) { $0.color = color }
         } catch {
             NSLog("Failed to persist color: \(error)")
         }
@@ -765,14 +891,12 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     func togglePin() {
         do {
-            var db = try store.loadDatabase()
-            if var note = db.notes[noteID.uuidString] {
+            var pinned = isPinned
+            try store.updateNote(id: noteID) { note in
                 note.pinned.toggle()
-                setPinned(note.pinned)
-                note.modifiedAt = Date()
-                db.notes[noteID.uuidString] = note
-                try store.saveDatabase(db)
+                pinned = note.pinned
             }
+            setPinned(pinned)
         } catch {
             NSLog("Failed to toggle pin: \(error)")
         }
@@ -780,12 +904,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     private func persistPresentation(_ update: (inout Note) -> Void) {
         do {
-            var db = try store.loadDatabase()
-            if var note = db.notes[noteID.uuidString] {
+            try store.updateNote(id: noteID) { note in
                 update(&note)
-                note.modifiedAt = Date()
-                db.notes[noteID.uuidString] = note
-                try store.saveDatabase(db)
             }
         } catch {
             NSLog("Failed to persist sticky presentation: \(error)")
@@ -885,36 +1005,22 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
         currentBody = content
         updateToolbarState()
-        do {
-            try store.writeNote(id: noteID, body: content)
-            var db = try store.loadDatabase()
-            if db.notes[noteID.uuidString] == nil {
-                // Defensive: note wasn't in the db yet (e.g. opened from
-                // file directly). Register it now so future restarts work.
-                let frame: Frame = (window?.frame).map {
-                    Frame(origin: $0.origin, size: $0.size)
-                } ?? Frame.defaultCentered(on: ScreenHelper.activeScreen())
-                db.notes[noteID.uuidString] = Note(
-                    id: noteID,
-                    color: SettingsStore.shared.defaultColor,
-                    frame: frame,
-                    pinned: false,
-                    createdAt: Date(),
-                    modifiedAt: Date()
-                )
-            } else {
-                db.notes[noteID.uuidString]?.modifiedAt = Date()
-            }
-            try store.saveDatabase(db)
-        } catch {
-            NSLog("Failed to write note: \(error)")
-        }
+        // 磁盘上已经是这个内容了 —— 不用再写一遍。
+        //
+        // 这一条同时挡掉了"把外部版本推给编辑器之后，CodeMirror 又把
+        // 同一份内容当成用户输入回报回来"的那一次回声。
+        guard content != lastKnownDiskBody else { return }
+        scheduleContentWrite()
     }
 
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
         do {
             let body = try store.readNote(id: noteID)
-            applyLoadedBody(body)
+            // 编辑器还没起来的时候用户没法打字（输入框根本还不存在），
+            // 但万一有本地内容，先保住本地那份，别用磁盘上的旧版本盖掉。
+            if currentBody == lastLoadedBody {
+                applyLoadedBody(body)
+            }
         } catch {
             NSLog("Failed to read note: \(error)")
         }

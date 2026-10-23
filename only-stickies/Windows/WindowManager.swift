@@ -21,7 +21,6 @@ final class WindowManager: NSObject, NSMenuDelegate {
     private var controllers: [UUID: StickyWindowController] = [:]
     private var stickyOffsetIndex: Int = 0
     private var fileWatcher: FileWatcher?
-    private var lastExternalCheck: Date = .distantPast
     private var stickySearchController: StickySearchWindowController?
 
     init(store: NoteStore) {
@@ -85,8 +84,8 @@ final class WindowManager: NSObject, NSMenuDelegate {
     /// 太重了，而且开着的那几张便签会直接消失。
     func reload(store newStore: NoteStore) {
         for controller in controllers.values {
-            // 编辑器里可能还有没落盘的最后几个字，先写进旧位置。
-            controller.flushContentToDisk()
+            // closeSticky 会先把内容落盘 —— 编辑器里可能还有
+            // 没落盘的最后几个字，直接把控制器丢掉就丢了。
             controller.closeSticky()
         }
         controllers.removeAll()
@@ -292,12 +291,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
         controller.onFrameChange = { [weak self] frame in
             guard let self = self else { return }
             do {
-                var db = try self.store.loadDatabase()
-                guard var existing = db.notes[note.id.uuidString] else { return }
-                existing.frame = frame
-                existing.modifiedAt = Date()
-                db.notes[note.id.uuidString] = existing
-                try self.store.saveDatabase(db)
+                try self.store.updateNote(id: note.id) { $0.frame = frame }
             } catch {
                 NSLog("Failed to persist frame: \(error)")
             }
@@ -310,22 +304,36 @@ final class WindowManager: NSObject, NSMenuDelegate {
     // MARK: - External Reload
 
     private func handleExternalChange() {
-        // Skip events that fire as a direct result of our own
-        // writeNote / saveDatabase. Without this, every keystroke
-        // round-trips through the file watcher and gets pushed back
-        // into the editor via setContent, which resets the caret to
-        // the start of the document.
-        if NoteStore.isWithinSelfWriteSuppressionWindow() {
-            return
-        }
-
-        // Debounce: events can fire multiple times for one save
-        let now = Date()
-        guard now.timeIntervalSince(lastExternalCheck) > 0.3 else { return }
-        lastExternalCheck = now
-
+        // 外部改动：合并成一次刷新。
+        //
+        // 一次保存可能连着发好几个文件事件（还有 iCloud 同步下来那一串）。
+        // 这里不是"丢掉后来的事件"，而是把后面的事件合并进同一次刷新 ——
+        // 刷新时读的是磁盘上最新的那份，所以最后一次改动一定看得到。
         DispatchQueue.main.async { [weak self] in
-            self?.refreshAllOpenNotes()
+            self?.scheduleExternalRefresh()
+        }
+    }
+
+    private func scheduleExternalRefresh() {
+        guard !isExternalRefreshScheduled else { return }
+        isExternalRefreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.externalRefreshDelay) { [weak self] in
+            guard let self else { return }
+            self.isExternalRefreshScheduled = false
+            self.refreshAllOpenNotes()
+        }
+    }
+
+    /// 外部改动的合并窗口。
+    private static let externalRefreshDelay: TimeInterval = 0.25
+    private var isExternalRefreshScheduled = false
+
+    /// 把所有开着便签里还没落盘的内容写下去。
+    ///
+    /// App 退出前要走一趟 —— 不然最后几个字只存在于内存里。
+    func flushAllPendingContent() {
+        for controller in controllers.values {
+            controller.flushContentToDisk()
         }
     }
 

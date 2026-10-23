@@ -51,6 +51,31 @@
 - 存储位置的**人话标签**优先于路径：iCloud Drive 用产品名，本地用文件夹名，
   默认位置叫 "Default Location"。`com~apple~CloudDocs` 是内部实现名，
   不要拿它当标题给用户看。判定见 `StorageLocation.isICloudDrive`。
+- **写入是节流的**：正文改动只落 `notes/<uuid>.md`，**不碰 db.json**。
+  停手 0.4 秒写一次；一直打字的话最多每 2 秒写一次（不然一口气打完一段话
+  中途崩了 App，整段都没了）。db.json 只在元数据变化（颜色 / 置顶 / 折叠 /
+  字号 / 位置）或正文停手 5 秒后更新 `modifiedAt` 时才写。
+  以前一次按键 = 写 .md + 读整个 db.json + 重写整个 db.json，
+  在 iCloud Drive 上等于每秒三次文件系统写入。
+- **db.json 在 NoteStore 里有内存副本**（`NoteStore.cachedDatabase`）。
+  改元数据不再为了改一个字段把整个文件读回来一遍。
+  代价：外部直接改 db.json 不会实时看到（重启才生效）——
+  db.json 是 App 自己的索引文件，用户会手工动的是 `notes/*.md`。
+- **自己的写入 vs 外部改动靠比内容，不靠时间窗**。
+  以前用"自写之后 0.5 秒内的文件事件一律忽略"来分辨，那半秒里真·外部的
+  改动会被**静默吞掉** —— 用户根本不知道自己的便签跟外面不一致了。
+  现在记着磁盘上最后已知的内容（`lastKnownDiskBody`），
+  读回来的内容一样就说明是"我们写出去的那一版被读回来了"，不是外部改动。
+  外部改动一次都不漏。
+- **撤销走编辑器自己的历史**：CodeMirror 6 的 history 活在网页里，
+  NSUndoManager 看不到它。Edit 菜单的 Undo / Redo 走
+  `window.__editorUndo()` / `window.__editorRedo()`，菜单项的灰不灰由编辑器
+  上报的 `historyState` 决定。**不要**改回 `undo:` / `redo:`。
+  另外：菜单快捷键比窗口先拿到按键，⌘Z 到不了 CodeMirror ——
+  只能由菜单自己转过去。
+- **欢迎页要教怎么建便签**，不只教选目录。挑完目录**立刻生效**
+  （存书签 + 重载存储），不能等到下次启动。窗口一关就算 onboarding 完，
+  不会反复弹。
 
 ### 可判定的对比度阈值
 
@@ -83,6 +108,9 @@ macOS 系统选中区对页面的对比度也只有 1.2:1 一档。3:1 的非文
 - `docs/design/settings-review/README.md`：设置页的复核结论与落地记录（2026-10-23）。
   版式探针 `docs/design/motion-review/tools/settings-layout-probe.swift` 会渲染浅色 / 暗色
   两张设置页并量内容顶端位置。
+- `docs/design/interaction-review/README.md`：交互整改记录（2026-10-23）——
+  打字写入节流、欢迎页重做、Undo 菜单改走编辑器历史。
+  欢迎页版式探针 `docs/design/motion-review/tools/onboarding-layout-probe.swift`。
 
 ## 用户取舍
 
@@ -90,9 +118,18 @@ macOS 系统选中区对页面的对比度也只有 1.2:1 一档。3:1 的非文
 - 2026-10-22：保留 7 色粉彩底色、系统字体、SF Symbols、220×160 尺寸与 28pt 工具栏，不引入新设计系统。（用户确认）
 - 2026-10-23：设置页按 P0 + P1 + P2 全量重做；字号从全局改成 **per-note**（动数据模型，
   老库解码时用当时的全局值兜底，不让已有便签字号跳变）。（用户确认）
+- 2026-10-23：交互质量整改三项 —— ① 打字写入改节流 + 正文只落 .md，
+  ③ 欢迎页教 ⌘⇧N 并让"选目录"立刻生效，④ Edit 菜单的 Undo/Redo 改走
+  CodeMirror 自己的历史。**没有**做"真机冒烟脚本"。（用户确认）
 
 ## 不要做
 
+- 不要每敲一个字就重写整个 db.json：正文在 .md 里，db.json 只管元数据。
+  一秒三次文件系统写入在 iCloud Drive 上是能感觉出来的卡。
+- 不要用"自写之后 N 秒内忽略文件事件"来分辨自己的写入和外部改动：
+  那 N 秒里真·外部的改动会被静默吞掉。要比内容。
+- 不要把 Edit 菜单的 Undo / Redo 改回 `undo:` / `redo:`：
+  那是 NSUndoManager 的，跟编辑器里的历史不通，按下去什么都不会发生。
 - 不要常驻 `-- NORMAL --` 状态条：它吃掉编辑区一行，且默认渲染成系统灰而不是纸色（Agent 推断）
 - 不要用 VIM 插件自带的亮粉光标 `#ff9696`：与 7 色底色里的 6 种打架（Agent 推断）
 - 不要让选中区只在编辑器聚焦时才变色：便笺失焦后仍保留选区，CodeMirror 自带的灰底在粉彩纸上等于隐形（Agent 推断）

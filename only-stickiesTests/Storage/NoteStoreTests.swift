@@ -221,4 +221,73 @@ final class NoteStoreTests: XCTestCase {
         XCTAssertEqual(db.notes[sourceID.uuidString], source)
         XCTAssertEqual(db.notes[duplicate.id.uuidString], duplicate)
     }
+
+    // MARK: - Database cache
+
+    /// db.json 读回来之后要缓存住。
+    ///
+    /// 以前每改一次元数据都要把整个 db.json 从磁盘读回来一遍 ——
+    /// 打字的时候每敲一个字就走一遍，在 iCloud Drive 上极慢。
+    func testLoadDatabaseIsServedFromTheCache() throws {
+        let id = UUID()
+        var db = try store.loadDatabase()
+        db.notes[id.uuidString] = Note(
+            id: id, color: .yellow, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        try store.saveDatabase(db)
+
+        // 绕过 store 直接改磁盘上的 db.json。
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var onDisk = try decoder.decode(Database.self, from: Data(contentsOf: store.dbURL))
+        onDisk.notes.removeAll()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(onDisk).write(to: store.dbURL, options: .atomic)
+
+        XCTAssertEqual(try store.loadDatabase().notes.count, 1,
+                       "缓存还在的时候不该每次都回磁盘读")
+    }
+
+    /// 改了元数据之后缓存要跟着更新。
+    func testUpdateNoteMutatesTheCachedDatabaseAndWritesItOut() throws {
+        let id = UUID()
+        var db = try store.loadDatabase()
+        db.notes[id.uuidString] = Note(
+            id: id, color: .yellow, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        try store.saveDatabase(db)
+
+        try store.updateNote(id: id) { $0.pinned = true }
+
+        XCTAssertEqual(try store.loadDatabase().notes[id.uuidString]?.pinned, true)
+
+        // 落到磁盘上的那份也得是真的改了。
+        let freshStore = try NoteStore(rootURL: storage.url)
+        XCTAssertEqual(try freshStore.loadDatabase().notes[id.uuidString]?.pinned, true)
+    }
+
+    /// 改一张便签不能把别的也带走。
+    func testUpdateNoteOnlyTouchesTheGivenNote() throws {
+        let first = UUID()
+        let second = UUID()
+        var db = try store.loadDatabase()
+        db.notes[first.uuidString] = Note(
+            id: first, color: .yellow, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        db.notes[second.uuidString] = Note(
+            id: second, color: .blue, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        try store.saveDatabase(db)
+
+        try store.updateNote(id: first) { $0.color = .pink }
+
+        let reloaded = try store.loadDatabase()
+        XCTAssertEqual(reloaded.notes[first.uuidString]?.color, .pink)
+        XCTAssertEqual(reloaded.notes[second.uuidString]?.color, .blue)
+    }
 }

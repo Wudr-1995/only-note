@@ -42,3 +42,15 @@ window.__editorSetAssetsRootURL = function(url) {
 window.__editorInsertMarkdown = function(markdown) {
   window.__editorController?.insertMarkdown(markdown);
 };
+
+// Undo / redo against CodeMirror's history.
+//
+// The Edit menu's Undo/Redo have to reach into the page — NSUndoManager
+// has no idea the editor keeps its own history.
+window.__editorUndo = function() {
+  return window.__editorController?.undo() ?? false;
+};
+
+window.__editorRedo = function() {
+  return window.__editorController?.redo() ?? false;
+};

@@ -12,25 +12,15 @@ final class NoteStore {
     /// 顶上，已有便签的字号才不会在升级后跳掉。
     private let legacyFontSize: Double
 
-    // Set by `writeNote` / `saveDatabase` right before they touch
-    // the filesystem. WindowManager's FileWatcher reads this and
-    // ignores events that arrive within `selfWriteSuppressionWindow`
-    // of a self-write — otherwise every keystroke would round-trip
-    // through write → FileWatcher → setContent → reset the cursor.
-    //
-    // Process-wide (static) so any code path that ends up writing
-    // — StickyWindowController.didChangeContent, db.json save, etc.
-    // — automatically marks the window for the watcher to skip.
-    private static var lastSelfWriteTime: Date = .distantPast
-    static let selfWriteSuppressionWindow: TimeInterval = 0.5
-
-    static func recordSelfWrite() {
-        lastSelfWriteTime = Date()
-    }
-
-    static func isWithinSelfWriteSuppressionWindow() -> Bool {
-        Date().timeIntervalSince(lastSelfWriteTime) < selfWriteSuppressionWindow
-    }
+    /// db.json 的内存副本。
+    ///
+    /// 以前改一次元数据要走「读整个 db.json → 改 → 重写整个 db.json」，
+    /// 打字的时候每敲一个字就走一遍 —— 在 iCloud Drive 上等于每秒三次
+    /// 文件系统写入。读回来的那一份直接缓存住，之后只编码 + 落盘。
+    ///
+    /// 代价：外部直接改 db.json 不会实时看到（重启才生效）。
+    /// db.json 是 App 自己的索引文件，用户会手工动的是 notes/*.md。
+    private var cachedDatabase: Database?
 
     init(rootURL: URL, legacyFontSize: Double = NoteFontSize.defaultValue) throws {
         self.rootURL = rootURL
@@ -42,15 +32,12 @@ final class NoteStore {
     }
 
     func loadDatabase() throws -> Database {
-        guard FileManager.default.fileExists(atPath: dbURL.path) else {
-            return Database()
+        if let cached = cachedDatabase {
+            return cached
         }
-        let data = try Data(contentsOf: dbURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try Note.withLegacyFontSizeFallback(legacyFontSize) {
-            try decoder.decode(Database.self, from: data)
-        }
+        let db = try readDatabaseFromDisk()
+        cachedDatabase = db
+        return db
     }
 
     func saveDatabase(_ db: Database) throws {
@@ -60,8 +47,34 @@ final class NoteStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(db)
-        Self.recordSelfWrite()
         try data.write(to: dbURL, options: .atomic)
+        // 落盘成功之后才换缓存 —— 写失败的话缓存还跟磁盘对得上。
+        cachedDatabase = db
+    }
+
+    /// 改一张便签的元数据。
+    ///
+    /// 走内存缓存，不再为了改一个字段把整个 db.json 读回来一遍。
+    /// `mutate` 里改什么就是什么，`modifiedAt` 统一在这里补上。
+    func updateNote(id: UUID, _ mutate: (inout Note) -> Void) throws {
+        var db = try loadDatabase()
+        guard var note = db.notes[id.uuidString] else { return }
+        mutate(&note)
+        note.modifiedAt = Date()
+        db.notes[id.uuidString] = note
+        try saveDatabase(db)
+    }
+
+    private func readDatabaseFromDisk() throws -> Database {
+        guard FileManager.default.fileExists(atPath: dbURL.path) else {
+            return Database()
+        }
+        let data = try Data(contentsOf: dbURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try Note.withLegacyFontSizeFallback(legacyFontSize) {
+            try decoder.decode(Database.self, from: data)
+        }
     }
 
     func noteURL(for id: UUID) throws -> URL {
@@ -77,7 +90,6 @@ final class NoteStore {
 
     func writeNote(id: UUID, body: String) throws {
         let url = try noteURL(for: id)
-        Self.recordSelfWrite()
         try body.data(using: .utf8)!.write(to: url, options: .atomic)
     }
 
@@ -93,7 +105,6 @@ final class NoteStore {
         }
 
         let destinationURL = try prepareImageAssetDestination(for: id, fileName: fileName)
-        Self.recordSelfWrite()
         try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
         return markdownImage(for: id, destinationURL: destinationURL)
     }
@@ -110,7 +121,6 @@ final class NoteStore {
         }
 
         let destinationURL = try prepareImageAssetDestination(for: id, fileName: fileName)
-        Self.recordSelfWrite()
         try data.write(to: destinationURL, options: .atomic)
         return markdownImage(for: id, destinationURL: destinationURL)
     }

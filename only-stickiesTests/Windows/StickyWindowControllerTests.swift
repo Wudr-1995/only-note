@@ -1008,6 +1008,150 @@ final class StickyWindowControllerTests: XCTestCase {
         return condition()
     }
 
+    // MARK: - Content write throttling
+
+    /// 正文不该每敲一个字就重写一次 .md。
+    ///
+    /// 以前一次按键 = 写 .md + 读整个 db.json + 重写整个 db.json。
+    /// 在 iCloud Drive 上等于每秒三次文件系统写入。
+    func testContentIsNotWrittenToDiskOnEveryKeystroke() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+
+        controller.editor(controller.editor!, didChangeContent: "h")
+        controller.editor(controller.editor!, didChangeContent: "he")
+
+        XCTAssertEqual(try store.readNote(id: note.id), "",
+                       "刚敲完还没到落盘时间，磁盘上不该有内容")
+    }
+
+    /// 停手之后内容要落盘。
+    func testContentIsWrittenToDiskAfterTheIdleDelay() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+
+        controller.editor(controller.editor!, didChangeContent: "hello")
+        XCTAssertTrue(waitUntil(2.0) { (try? store.readNote(id: note.id)) == "hello" })
+
+        XCTAssertEqual(try store.readNote(id: note.id), "hello")
+    }
+
+    /// 一直不停打字的时候，也得每隔一阵就落一次盘。
+    ///
+    /// 不然用户一口气打完一段话，中间崩了 App，整段都没了。
+    func testContentIsWrittenEvenWhileTypingContinuously() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+
+        // 模拟"一直在打字"：每 40ms 改一次内容，改 12 次。
+        for index in 1...12 {
+            controller.editor(controller.editor!, didChangeContent: String(repeating: "x", count: index))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+        }
+
+        XCTAssertTrue(waitUntil(2.0) { (try? store.readNote(id: note.id))?.isEmpty == false },
+                      "一直打字的过程中也得落盘，不能等停下来才写")
+    }
+
+    /// 正文改动不该去动 db.json。
+    ///
+    /// db.json 是元数据索引，正文在 .md 里。打字时重写整个 db.json
+    /// 是最费的那种做法。
+    func testTypingDoesNotRewriteTheDatabase() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+        let before = try store.loadDatabase().notes[note.id.uuidString]?.modifiedAt
+
+        controller.editor(controller.editor!, didChangeContent: "hello")
+        XCTAssertTrue(waitUntil(2.0) { (try? store.readNote(id: note.id)) == "hello" })
+
+        let after = try store.loadDatabase().notes[note.id.uuidString]?.modifiedAt
+        XCTAssertEqual(after, before, "打字不该重写 db.json")
+    }
+
+    /// 收尾的时候要把内存里还没落盘的内容写下去。
+    func testFlushingWritesPendingContentToDisk() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+
+        controller.editor(controller.editor!, didChangeContent: "pending")
+        controller.flushContentToDisk()
+
+        XCTAssertEqual(try store.readNote(id: note.id), "pending")
+    }
+
+    /// 关掉便签之前要把内容落盘 —— 别让最后几个字只存在于内存里。
+    func testClosingAStickyFlushesPendingContent() throws {
+        let (controller, store, note) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+
+        controller.editor(controller.editor!, didChangeContent: "pending")
+        controller.closeSticky()
+
+        XCTAssertEqual(try store.readNote(id: note.id), "pending")
+    }
+
+    // MARK: - Own writes vs. external writes
+
+    /// 自己刚写出去的那一版被读回来，不算外部改动。
+    ///
+    /// 以前靠一个 0.5 秒的时间窗来分辨 —— 那半秒里真·外部的改动
+    /// 会被静默吞掉，用户根本不知道自己的便签跟外面不一致了。
+    func testOurOwnWriteComingBackIsNotTreatedAsAnExternalChange() throws {
+        let (controller, _, _) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("original")
+
+        controller.editor(controller.editor!, didChangeContent: "ours")
+        controller.flushContentToDisk()
+
+        XCTAssertEqual(controller.reconcileExternalBody("ours"), .synced)
+        XCTAssertEqual(controller.currentBody, "ours")
+    }
+
+    /// 自己写完之后的外部改动，必须被看见。
+    ///
+    /// 这是那个 0.5 秒时间窗最要命的地方：自写之后的半秒内，
+    /// 外部改动会被静默忽略。
+    func testExternalChangeRightAfterOurOwnWriteIsStillDetected() throws {
+        let (controller, _, _) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("original")
+
+        controller.editor(controller.editor!, didChangeContent: "ours")
+        controller.flushContentToDisk()
+
+        // 磁盘上被别人改了 —— 哪怕就发生在我们刚写完的下一秒。
+        XCTAssertEqual(controller.reconcileExternalBody("theirs"), .acceptedDisk)
+        XCTAssertEqual(controller.currentBody, "theirs")
+    }
+
+    /// 磁盘内容没变的时候，不要去动编辑器。
+    ///
+    /// 动了就会把光标弹回文档开头 —— 打字打到一半被弹回去是最烦的。
+    func testUnchangedDiskContentDoesNotDisturbTheEditor() throws {
+        let (controller, _, _) = try makeThrottleHarness()
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("original")
+        controller.editor(controller.editor!, didChangeContent: "ours")
+        controller.flushContentToDisk()
+
+        XCTAssertEqual(controller.reconcileExternalBody("ours"), .synced)
+        XCTAssertEqual(controller.currentBody, "ours")
+        XCTAssertEqual(controller.lastLoadedBody, "ours")
+    }
+
+    /// 造一个节流测试用的环境：把三个间隔调短，方便测试等。
+    private func makeThrottleHarness() throws -> (StickyWindowController, NoteStore, Note) {
+        let storage = try TestStorage()
+        let store = try NoteStore(rootURL: storage.url)
+        let note = makeNote()
+        try store.writeNote(id: note.id, body: "")
+        try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
+        let controller = StickyWindowController(note: note, store: store)
+        return (controller, store, note)
+    }
+
     private func makeNote() -> Note {
         Note(
             id: UUID(),

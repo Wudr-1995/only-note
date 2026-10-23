@@ -2,7 +2,7 @@ import { EditorView, basicSetup } from 'codemirror';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
-import { defaultKeymap } from '@codemirror/commands';
+import { defaultKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { vim, getCM } from '@replit/codemirror-vim';
 import { markdownDecorations } from './decorations.js';
 import { markdownFootnoteDecorations } from './footnoteDecorations.js';
@@ -99,6 +99,28 @@ function createVimModeTracker(host) {
   };
 }
 
+// Tracks whether the editor's own history has anything to undo or redo.
+//
+// CodeMirror 6 keeps its history inside the page. NSUndoManager knows
+// nothing about it, so the native Edit menu can't drive it on its own —
+// the host asks for the state here and routes Undo/Redo back in through
+// the controller.
+function createHistoryStateTracker(host) {
+  let lastCanUndo = null;
+  let lastCanRedo = null;
+
+  return {
+    sync(view) {
+      const canUndo = undoDepth(view.state) > 0;
+      const canRedo = redoDepth(view.state) > 0;
+      if (canUndo === lastCanUndo && canRedo === lastCanRedo) return;
+      lastCanUndo = canUndo;
+      lastCanRedo = canRedo;
+      host.emit('historyState', { canUndo, canRedo });
+    },
+  };
+}
+
 function clipboardImageFiles(event) {
   const items = Array.from(event.clipboardData?.items ?? []);
   return items
@@ -142,6 +164,7 @@ export function buildEditorExtensions(options = {}) {
   const fontSizeCompartment = options.fontSizeCompartment;
   const vimCompartment = options.vimCompartment;
   const vimModeTracker = options.vimModeTracker ?? null;
+  const historyStateTracker = options.historyStateTracker ?? null;
   const fontSize = normalizeFontSize(options.fontSize);
   const markdownKeymapExtension = options.markdownKeymapExtension
     ?? Prec.highest(keymap.of(markdownKeymap));
@@ -177,6 +200,7 @@ export function buildEditorExtensions(options = {}) {
     EditorView.lineWrapping,
     EditorView.updateListener.of((update) => {
       vimModeTracker?.sync(update.view);
+      historyStateTracker?.sync(update.view);
       if (!update.docChanged) return;
       host.emit('change', { text: update.state.doc.toString() });
     }),
@@ -191,6 +215,7 @@ export function createEditor(target, initialDoc = '', options = {}) {
   const fontSizeCompartment = new Compartment();
   const vimCompartment = new Compartment();
   const vimModeTracker = createVimModeTracker(host);
+  const historyStateTracker = createHistoryStateTracker(host);
   let vimEnabled = false;
   let modeBeforeVim = null;
   let currentMode = normalizeEditorMode(options.mode);
@@ -217,10 +242,15 @@ export function createEditor(target, initialDoc = '', options = {}) {
         fontSizeCompartment,
         vimCompartment,
         vimModeTracker,
+        historyStateTracker,
         fontSize: currentFontSize,
       }),
     }),
   });
+
+  // The first update doesn't run the update listener, so the host would
+  // never learn that the history starts out empty. Report it once here.
+  historyStateTracker.sync(view);
 
   function applyFontSizeToDOM(size) {
     const px = `${normalizeFontSize(size)}px`;
@@ -305,6 +335,21 @@ export function createEditor(target, initialDoc = '', options = {}) {
         userEvent: 'input',
       });
       view.contentDOM.focus();
+    },
+    // Undo / redo against CodeMirror's own history.
+    //
+    // The native Edit menu used to drive NSUndoManager, which knows
+    // nothing about the history that lives in this page — so Undo did
+    // nothing to the text. These go straight at the history instead.
+    undo() {
+      const applied = undo(view);
+      if (applied) view.contentDOM.focus();
+      return applied;
+    },
+    redo() {
+      const applied = redo(view);
+      if (applied) view.contentDOM.focus();
+      return applied;
     },
     focus() {
       view.contentDOM.focus();

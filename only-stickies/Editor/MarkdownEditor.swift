@@ -8,11 +8,14 @@ protocol MarkdownEditorDelegate: AnyObject {
     func editor(_ editor: MarkdownEditor, didReceiveDroppedFiles urls: [URL])
     func editor(_ editor: MarkdownEditor, didReceivePastedImageAssets assets: [MarkdownEditorImageAsset])
     func editor(_ editor: MarkdownEditor, didChangeVimMode mode: StickyVimMode?)
+    func editor(_ editor: MarkdownEditor, didChangeHistoryState canUndo: Bool, canRedo: Bool)
 }
 
 extension MarkdownEditorDelegate {
     /// Optional: conformers that don't care about Vim mode can ignore it.
     func editor(_ editor: MarkdownEditor, didChangeVimMode mode: StickyVimMode?) {}
+    /// Optional: conformers that don't drive an undo menu can ignore it.
+    func editor(_ editor: MarkdownEditor, didChangeHistoryState canUndo: Bool, canRedo: Bool) {}
 }
 
 enum MarkdownEditorImageAsset: Equatable {
@@ -92,11 +95,22 @@ final class MarkdownEditor: NSView {
     private var isSourceMode = false
     private(set) var vimEnabled = false
     private var didLoad = false
+    /// 页面是不是已经起来（收到过 {type:"ready"}）。
+    ///
+    /// 页面没起来时 `window.__editorSetText` 还不存在，调用等于空转。
+    /// 但去重标记不能在那时候记上 —— 否则 ready 之后真正的那次
+    /// setContent 会被当成"跟上次一样"跳过，正文就永远显示不出来了。
+    private(set) var isReady = false
     private var backgroundCSSColor = "transparent"
     private var contextMenu: NSMenu?
     private(set) var fontSize: Double = 13.0
     private(set) var fontFamily: NoteFontFamily = .sans
     private var assetsRootURL: URL?
+    /// 编辑器自己的撤销栈里还有没有东西可撤。
+    ///
+    /// 由网页里的 CodeMirror 上报 —— NSUndoManager 那边什么都不知道。
+    private(set) var canUndo = false
+    private(set) var canRedo = false
     // Last body pushed to the editor via setContent. Used to dedupe
     // identical calls (the file watcher can fire many events for one
     // save, and iCloud's `bird` re-touches the file after we write it
@@ -169,6 +183,14 @@ final class MarkdownEditor: NSView {
         // body to the last one we sent skips the no-op dispatch.
         if body == lastSetContentBody {
             editorLogger.log("setContent: deduped (same as last, len=\(body.count, privacy: .public))")
+            return
+        }
+        // 页面还没起来 —— 这次调用等于空转。
+        //
+        // 别把去重标记记上：ready 之后真正的那次 setContent 会被
+        // 当成"跟上次一样"跳过，正文就再也推不进编辑器了。
+        guard isReady else {
+            editorLogger.log("setContent: skipped (editor not ready, len=\(body.count, privacy: .public))")
             return
         }
         lastSetContentBody = body
@@ -276,6 +298,19 @@ final class MarkdownEditor: NSView {
         return StickyVimMode(rawValue: text)
     }
 
+    /// Reads a `historyState` message: does the editor have anything to
+    /// undo / redo?
+    ///
+    /// The native Edit menu greys its Undo/Redo items out based on this —
+    /// NSUndoManager has no idea the editor keeps its own history.
+    static func historyState(from payload: [String: Any]) -> (canUndo: Bool, canRedo: Bool)? {
+        guard let canUndo = payload["canUndo"] as? Bool,
+              let canRedo = payload["canRedo"] as? Bool else {
+            return nil
+        }
+        return (canUndo, canRedo)
+    }
+
     static func pastedImageAsset(from text: String?) -> MarkdownEditorImageAsset? {
         guard
             let text,
@@ -355,11 +390,27 @@ final class MarkdownEditor: NSView {
                                    completionHandler: nil)
     }
 
+    // MARK: - Undo / redo
+
+    /// 撤一步 —— 走的是编辑器自己的历史。
+    ///
+    /// CodeMirror 6 的 history 活在网页里，NSUndoManager 看不到它。
+    /// Edit 菜单的 Undo 以前打的是 NSUndoManager，结果按下去编辑器里的
+    /// 字一点没变 —— 两套历史彻底脱节。
+    func undo() {
+        webView.evaluateJavaScript("window.__editorUndo?.()", completionHandler: nil)
+    }
+
+    func redo() {
+        webView.evaluateJavaScript("window.__editorRedo?.()", completionHandler: nil)
+    }
+
     // MARK: - Private
 
     private func handleMessage(type: String, text: String?, payload: [String: Any]) {
         switch type {
         case "ready":
+            isReady = true
             applyBackgroundColor()
             applyFontSize()
             applyFontFamily()
@@ -384,6 +435,13 @@ final class MarkdownEditor: NSView {
             // The editor reports the current Vim mode so the sticky can
             // show it in the toolbar chip. A null mode means Vim is off.
             delegate?.editor(self, didChangeVimMode: Self.vimMode(from: payload["mode"]))
+        case "historyState":
+            // 编辑器自己的撤销栈深度。Edit 菜单靠它决定 Undo/Redo 灰不灰。
+            guard let (canUndo, canRedo) = Self.historyState(from: payload) else { break }
+            guard canUndo != self.canUndo || canRedo != self.canRedo else { break }
+            self.canUndo = canUndo
+            self.canRedo = canRedo
+            delegate?.editor(self, didChangeHistoryState: canUndo, canRedo: canRedo)
         case "openURL":
             if let url = Self.openableURL(from: text) {
                 NSWorkspace.shared.open(url)

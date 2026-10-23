@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var windowManager: WindowManager?
     var hotkey: HotkeyManager?
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Build window manager
@@ -43,20 +44,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = hotkey?.register()
 
         if !SettingsStore.shared.hasOnboarded {
-            let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 480, height: 260),
-                styleMask: [.titled, .closable],
-                backing: .buffered, defer: false
-            )
-            win.title = "only-stickies"
-            win.contentView = NSHostingView(rootView: OnboardingView())
-            win.center()
-            win.makeKeyAndOrderFront(nil)
+            showOnboardingWindow()
         }
+    }
+
+    /// 欢迎页。
+    ///
+    /// 挑完目录立刻生效（存书签 + 重载存储），窗口一关就算 onboarding 完。
+    private func showOnboardingWindow() {
+        let win = NSWindow(
+            contentRect: NSRect(
+                x: 0, y: 0,
+                width: OnboardingView.windowWidth,
+                height: OnboardingView.windowHeight
+            ),
+            styleMask: [.titled, .closable],
+            backing: .buffered, defer: false
+        )
+        win.title = "only-stickies"
+        weak let weakWindow = win
+        let content = OnboardingView(
+            onStorageLocationChosen: { [weak self] url in
+                self?.applyOnboardingStorageLocation(url)
+            },
+            onFinish: { [weak self] createsSticky in
+                OnboardingActions.finish()
+                if createsSticky {
+                    self?.windowManager?.createNewSticky()
+                }
+                weakWindow?.close()
+            }
+        )
+        win.contentView = NSHostingView(rootView: content)
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        onboardingWindow = win
+    }
+
+    /// 欢迎页里选了存储位置。
+    ///
+    /// 存书签之后**立刻重载** —— 以前只存书签，用户挑的目录要等到下次
+    /// 启动才真的用上，中途写进去的便签还落在旧目录里。
+    func applyOnboardingStorageLocation(_ url: URL?) {
+        OnboardingActions.applyStorageLocation(url)
+        reloadStorage()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false   // keep app running when all windows close
+    }
+
+    /// 退出前把还没落盘的内容写下去。
+    ///
+    /// 正文是节流写盘的（停手 0.4 秒才落盘），所以退出的那一刻
+    /// 可能还有最后几个字只在内存里。
+    func applicationWillTerminate(_ notification: Notification) {
+        windowManager?.flushAllPendingContent()
     }
 
     /// 存储位置变了之后重新装载 —— 不用重启 App。
@@ -131,12 +174,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(NSMenuItem(title: "Undo",
-                                    action: Selector(("undo:")),
-                                    keyEquivalent: "z"))
-        editMenu.addItem(NSMenuItem(title: "Redo",
-                                    action: Selector(("redo:")),
-                                    keyEquivalent: "Z"))
+        // Undo / Redo 必须打到编辑器自己的历史上。
+        //
+        // 以前这两个菜单项用的是 `undo:` / `redo:` —— 那是 NSUndoManager 的。
+        // 编辑器的历史在 CodeMirror 6 的网页里，两边完全不通，菜单里的
+        // Undo 按下去编辑器里的字一点没变。
+        //
+        // 而且菜单快捷键比窗口先拿到按键，⌘Z 根本到不了 CodeMirror ——
+        // 只能由菜单自己转过去。
+        if let appDelegate {
+            let undoItem = NSMenuItem(title: "Undo",
+                                      action: #selector(AppDelegate.editUndo(_:)),
+                                      keyEquivalent: "z")
+            undoItem.target = appDelegate
+            editMenu.addItem(undoItem)
+            let redoItem = NSMenuItem(title: "Redo",
+                                      action: #selector(AppDelegate.editRedo(_:)),
+                                      keyEquivalent: "Z")
+            redoItem.target = appDelegate
+            editMenu.addItem(redoItem)
+        } else {
+            editMenu.addItem(NSMenuItem(title: "Undo",
+                                        action: Selector(("undo:")),
+                                        keyEquivalent: "z"))
+            editMenu.addItem(NSMenuItem(title: "Redo",
+                                        action: Selector(("redo:")),
+                                        keyEquivalent: "Z"))
+        }
         editMenu.addItem(NSMenuItem.separator())
         editMenu.addItem(NSMenuItem(title: "Cut",
                                     action: #selector(NSText.cut(_:)),
@@ -193,6 +257,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         WindowManager.shared?.closeFrontmostSticky()
     }
 
+    // MARK: - Undo / Redo
+
+    /// 当前该响应撤销的编辑器。
+    ///
+    /// 就是 key window 对应的那张便签 —— 用户正在编辑的那张。
+    /// key window 不是便签（搜索框、设置页）的时候返回 nil，
+    /// 让撤销落到普通响应链上去。
+    func activeStickyEditor() -> MarkdownEditor? {
+        guard let panel = NSApp.keyWindow as? StickyPanel else { return nil }
+        return panel.stickyController?.editor
+    }
+
+    @objc private func editUndo(_ sender: Any?) {
+        if let editor = activeStickyEditor() {
+            editor.undo()
+            return
+        }
+        performResponderUndo()
+    }
+
+    @objc private func editRedo(_ sender: Any?) {
+        if let editor = activeStickyEditor() {
+            editor.redo()
+            return
+        }
+        performResponderRedo()
+    }
+
+    /// 当前该响应的撤销栈。
+    ///
+    /// 便签不在前台的时候（比如用户在搜索框里打字），撤销要落到
+    /// 那个控件自己的 undo manager 上。
+    private func responderUndoManager() -> UndoManager? {
+        NSApp.keyWindow?.firstResponder?.undoManager
+            ?? NSApp.keyWindow?.undoManager
+            ?? NSApp.undoManager
+    }
+
+    private func performResponderUndo() {
+        guard let manager = responderUndoManager(), manager.canUndo else { return }
+        manager.undo()
+    }
+
+    private func performResponderRedo() {
+        guard let manager = responderUndoManager(), manager.canRedo else { return }
+        manager.redo()
+    }
+
+    /// 菜单项该不该亮。
+    ///
+    /// 便签在前台的时候看编辑器自己的历史深度；不在的话看响应链。
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(editUndo(_:)) {
+            if let editor = activeStickyEditor() {
+                return editor.canUndo
+            }
+            return responderUndoManager()?.canUndo ?? false
+        }
+        if menuItem.action == #selector(editRedo(_:)) {
+            if let editor = activeStickyEditor() {
+                return editor.canRedo
+            }
+            return responderUndoManager()?.canRedo ?? false
+        }
+        return true
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === settingsWindow {
             sender.orderOut(nil)
@@ -205,6 +336,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let window = notification.object as? NSWindow else { return }
         if window === settingsWindow {
             settingsWindow = nil
+        }
+        if window === onboardingWindow {
+            onboardingWindow = nil
+            // 欢迎页只要露过面就算 onboarding 完了。
+            // 以前要等点按钮才置位 —— 关掉窗口重开，欢迎页又来一遍。
+            SettingsStore.shared.hasOnboarded = true
         }
     }
 }
