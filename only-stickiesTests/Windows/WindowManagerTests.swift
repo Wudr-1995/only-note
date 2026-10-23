@@ -260,4 +260,33 @@ final class WindowManagerTests: XCTestCase {
         XCTAssertEqual(try store.readNote(id: controller.noteID), "local")
         XCTAssertEqual(controller.lastLoadedBody, "local")
     }
+
+    /// 新建便签失败时不能留下一个孤儿 .md。
+    ///
+    /// 用户按了 ⌘⇧N，目录里冒出个 .md，却没有任何便签打开 ——
+    /// 这是最让人摸不着头脑的一种失败。失败就把文件清掉，
+    /// 并且把原因说出来。
+    func testAFailedCreationLeavesNoOrphanNoteFileAndReportsWhy() throws {
+        let storage = try TestStorage()
+        let brokenStore = try NoteStore(rootURL: storage.url)
+        // 让 notes/ 变成只读 —— 写 .md 会失败。
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o500], ofItemAtPath: brokenStore.notesURL.path)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o700], ofItemAtPath: brokenStore.notesURL.path)
+        }
+        let manager = WindowManager(store: brokenStore)
+        var reported: Error?
+        manager.creationFailurePresenter = { reported = $0 }
+
+        let controller = manager.createNewSticky()
+
+        XCTAssertNil(controller, "写不进去就不该返回控制器")
+        XCTAssertNotNil(reported, "失败要说出来，不能只有一行日志")
+        let leftovers = (try? FileManager.default
+            .contentsOfDirectory(atPath: brokenStore.notesURL.path))?
+            .filter { $0.hasSuffix(".md") } ?? []
+        XCTAssertTrue(leftovers.isEmpty, "不该留下孤儿 .md：\(leftovers)")
+    }
 }

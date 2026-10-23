@@ -52,6 +52,46 @@ final class NoteStore {
         cachedDatabase = db
     }
 
+    /// db.json 读不出来时的原因。给上层说清楚用。
+    private(set) var lastDatabaseProblem: String?
+
+    private func readDatabaseFromDisk() throws -> Database {
+        guard FileManager.default.fileExists(atPath: dbURL.path) else {
+            return Database()
+        }
+        let data = try Data(contentsOf: dbURL)
+
+        // 空文件 —— 当成空库。
+        //
+        // db.json 是原子写出来的（临时文件 + rename），中途断电或者
+        // iCloud 的 FileProvider 抖一下，就可能留下一个 0 字节的文件。
+        // 以前这里直接抛错，后果是：便签一个都不恢复、**新建便签也静默失败**
+        // ——只在目录里留一个孤零零的 .md，窗口不出现。
+        guard !data.isEmpty else {
+            lastDatabaseProblem = "db.json 是空的，已经按空库重新开始"
+            return Database()
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try Note.withLegacyFontSizeFallback(legacyFontSize) {
+                try decoder.decode(Database.self, from: data)
+            }
+        } catch {
+            // 解不开 —— 备份一份，别把用户的东西直接扔了。
+            lastDatabaseProblem = "db.json 解析失败，已经备份成 \(backupName)"
+            let backup = rootURL.appendingPathComponent(backupName)
+            try? FileManager.default.copyItem(at: dbURL, to: backup)
+            return Database()
+        }
+    }
+
+    private var backupName: String {
+        let stamp = Int(Date().timeIntervalSince1970)
+        return "db.json.broken-\(stamp)"
+    }
+
     /// 改一张便签的元数据。
     ///
     /// 走内存缓存，不再为了改一个字段把整个 db.json 读回来一遍。
@@ -63,18 +103,6 @@ final class NoteStore {
         note.modifiedAt = Date()
         db.notes[id.uuidString] = note
         try saveDatabase(db)
-    }
-
-    private func readDatabaseFromDisk() throws -> Database {
-        guard FileManager.default.fileExists(atPath: dbURL.path) else {
-            return Database()
-        }
-        let data = try Data(contentsOf: dbURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try Note.withLegacyFontSizeFallback(legacyFontSize) {
-            try decoder.decode(Database.self, from: data)
-        }
     }
 
     func noteURL(for id: UUID) throws -> URL {
@@ -91,6 +119,16 @@ final class NoteStore {
     func writeNote(id: UUID, body: String) throws {
         let url = try noteURL(for: id)
         try body.data(using: .utf8)!.write(to: url, options: .atomic)
+    }
+
+    /// 删掉便签正文文件。
+    ///
+    /// 新建便签失败时清场用 —— 别在目录里留一个孤零零的 .md，
+    /// 用户会看到"文件出现了"，却找不到对应的便签。
+    func removeNoteFile(id: UUID) throws {
+        let url = try noteURL(for: id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
     }
 
     func importImageAsset(

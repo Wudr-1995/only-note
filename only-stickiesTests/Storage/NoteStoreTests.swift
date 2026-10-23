@@ -222,6 +222,50 @@ final class NoteStoreTests: XCTestCase {
         XCTAssertEqual(db.notes[duplicate.id.uuidString], duplicate)
     }
 
+    // MARK: - Corrupted database
+
+    /// db.json 是空文件 —— 当成空库，不能抛错。
+    ///
+    /// 以前这里直接抛错，后果是：便签一个都不恢复、**新建便签也静默失败**
+    /// —— 只在目录里留一个孤零零的 .md，窗口不出现。
+    func testAnEmptyDatabaseFileIsTreatedAsAnEmptyDatabase() throws {
+        try Data().write(to: store.dbURL, options: .atomic)
+
+        let db = try store.loadDatabase()
+
+        XCTAssertTrue(db.notes.isEmpty)
+        XCTAssertNotNil(store.lastDatabaseProblem, "读不出来要说出来")
+    }
+
+    /// db.json 解不开 —— 备份一份，然后按空库继续。
+    ///
+    /// 用户的索引文件可能还有救（手动改），别直接扔了。
+    func testACorruptedDatabaseFileIsBackedUpAndTreatedAsEmpty() throws {
+        let garbage = Data("{ this is not json".utf8)
+        try garbage.write(to: store.dbURL, options: .atomic)
+
+        let db = try store.loadDatabase()
+
+        XCTAssertTrue(db.notes.isEmpty)
+        XCTAssertNotNil(store.lastDatabaseProblem)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: storage.url.path)
+            .filter { $0.hasPrefix("db.json.broken-") }
+        XCTAssertEqual(backups.count, 1, "坏掉的索引要留一份备份")
+    }
+
+    /// 好的 db.json 不能被当成坏的。
+    func testAValidDatabaseFileIsNotFlaggedAsBroken() throws {
+        var db = try store.loadDatabase()
+        db.notes[UUID().uuidString] = Note(
+            id: UUID(), color: .yellow, frame: .default, pinned: false,
+            createdAt: Date(timeIntervalSince1970: 0), modifiedAt: Date(timeIntervalSince1970: 0)
+        )
+        try store.saveDatabase(db)
+
+        XCTAssertNil(store.lastDatabaseProblem)
+        XCTAssertFalse(try store.loadDatabase().notes.isEmpty)
+    }
+
     // MARK: - Database cache
 
     /// db.json 读回来之后要缓存住。

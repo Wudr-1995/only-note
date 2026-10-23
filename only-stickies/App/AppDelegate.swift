@@ -55,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         wm.restoreAllNotes()
 
+        // db.json 读不出来要说出来。静默地从空库开始的话，
+        // 用户看到的是"便签全没了" —— 实际上只是索引坏了，
+        // notes/ 里的正文可能都还在。
+        if let problem = store.lastDatabaseProblem {
+            presentDatabaseProblem(problem)
+        }
+
         hotkey = HotkeyManager(
             keyCode: UInt32(kVK_ANSI_N),
             modifiers: UInt32(cmdKey | shiftKey),
@@ -130,6 +137,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 可能还有最后几个字只在内存里。
     func applicationWillTerminate(_ notification: Notification) {
         windowManager?.flushAllPendingContent()
+    }
+
+    /// db.json 读不出来时提醒用户。
+    ///
+    /// 正文文件没动，只是索引读不了 —— 这两件事必须说清楚，
+    /// 不然用户会以为便签全没了。
+    private func presentDatabaseProblem(_ problem: String) {
+        let alert = NSAlert()
+        alert.messageText = "便签索引读不出来"
+        alert.informativeText = """
+        \(problem)
+
+        便签正文（notes/ 里的 .md 文件）没有动，只是索引读不了，
+        所以现在显示的是一张空列表。
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "好")
+        alert.runModal()
     }
 
     /// 存储位置打不开时提醒用户。

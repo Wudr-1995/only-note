@@ -84,6 +84,10 @@ Default `notesRoot` is `~/Documents/only-stickies`; user can override via Settin
   那个 App"上；重新构建 = 新的 ad-hoc 签名 = 旧书签作废。删了就等于把用户
   的存储设置删掉，App 静默退回默认位置，用户看到的是"便签全没了"。
   现在靠 `SettingsStore` 里存的纯路径兜底自愈；实在打不开要说出来，不要静默换库。
+- **db.json 读不出来不许抛错**：0 字节 / 解析失败 → 当成空库 + 备份 +
+  告诉用户。直接抛错会让「新建便签」静默失败（只留孤儿 .md，不开窗）。
+- **新建便签失败要清场 + 报错**（`WindowManager.creationFailurePresenter`）：
+  不留孤儿 .md，并且把原因说出来，别只有一行 NSLog。
 - App sandbox is **disabled** (`com.apple.security.app-sandbox: false`) in entitlements.
 - `DEVELOPMENT_TEAM` is empty in `project.yml` — must be set for code signing, or use automatic signing in Xcode.
 - `MarkdownEditor.setContent` deduplicates identical calls to prevent file-watcher feedback loops from clobbering the cursor. Don't bypass this.

@@ -64,6 +64,10 @@ final class WindowManager: NSObject, NSMenuDelegate {
             try store.saveDatabase(db)
         } catch {
             NSLog("Failed to create note: \(error)")
+            // 别在目录里留一个孤零零的 .md —— 用户看到的是"文件出来了，
+            // 却没有便签打开"。清掉，再把原因说出来。
+            try? store.removeNoteFile(id: id)
+            presentCreationFailure(error)
             return nil
         }
 
@@ -73,6 +77,32 @@ final class WindowManager: NSObject, NSMenuDelegate {
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         return controller
+    }
+
+    /// 新建便签失败时的提示。
+    ///
+    /// 做成可注入的：默认弹窗，测试里换成空实现（弹窗会卡住测试）。
+    var creationFailurePresenter: ((Error) -> Void) = { error in
+        let alert = NSAlert()
+        alert.messageText = "创建便签失败"
+        alert.informativeText = """
+        \(error.localizedDescription)
+
+        存储位置可能暂时不可用（iCloud Drive 断连、权限失效之类）。
+        稍后再试一次，或者到设置里检查一下存储位置。
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    /// 新建便签失败时把原因说出来。
+    ///
+    /// 以前只有一行 NSLog —— 用户按了 ⌘⇧N，什么都没发生，
+    /// 也没人知道为什么。存储位置临时不可用（iCloud 断连、权限失效）
+    /// 是会自己好的，值得重试一次。
+    private func presentCreationFailure(_ error: Error) {
+        creationFailurePresenter(error)
     }
 
     // MARK: - Restore
