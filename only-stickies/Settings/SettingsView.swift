@@ -25,6 +25,7 @@ struct SettingsView: View {
     @State private var selectedTab: SettingsTab
     @State private var storageURL: URL
     @State private var usesDefaultStorage: Bool
+    @State private var storageError: String?
     @State private var stats = StorageStats(noteCount: 0, byteCount: 0)
 
     init(initialTab: SettingsTab = .general, onStorageChanged: @escaping () -> Void = {}) {
@@ -34,6 +35,8 @@ struct SettingsView: View {
         _selectedTab = State(initialValue: initialTab)
         _storageURL = State(initialValue: store.currentStorageURL)
         _usesDefaultStorage = State(initialValue: store.usesDefaultStorageURL)
+        // currentStorageURL 刚跑过 resolveStorageBookmark()，错误信息在那儿。
+        _storageError = State(initialValue: store.lastStorageError)
     }
 
     var body: some View {
@@ -95,6 +98,14 @@ struct SettingsView: View {
             Text(stats.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let storageError {
+                // 打不开存储位置要说出来 —— 静默换库的话，用户看到的是
+                // "便签全没了"，却不知道是被换到了另一个目录。
+                Label(storageError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -306,6 +317,7 @@ struct SettingsView: View {
         let store = SettingsStore.shared
         storageURL = store.currentStorageURL
         usesDefaultStorage = store.usesDefaultStorageURL
+        storageError = store.lastStorageError
         let url = storageURL
         // 量目录大小要遍历文件，别卡在主线程上。
         DispatchQueue.global(qos: .userInitiated).async {

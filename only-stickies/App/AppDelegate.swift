@@ -49,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let wm = WindowManager(store: store)
         self.windowManager = wm
 
+        warnAboutUnreachableStorage()
+
         NSApp.mainMenu = Self.buildMainMenu(windowManager: wm, appDelegate: self)
 
         wm.restoreAllNotes()
@@ -128,6 +130,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 可能还有最后几个字只在内存里。
     func applicationWillTerminate(_ notification: Notification) {
         windowManager?.flushAllPendingContent()
+    }
+
+    /// 存储位置打不开时提醒用户。
+    ///
+    /// 以前这里是**静默**换库：书签一解析失败，App 悄悄退回默认位置，
+    /// 用户看到的是"便签全没了"，却不知道为什么。书签失效多半是
+    /// App 换了签名（重新构建 = 新的 ad-hoc 签名）导致的，跟用户没关系，
+    /// 重新选一次目录就好 —— 得说出来。
+    private func warnAboutUnreachableStorage() {
+        let settings = SettingsStore.shared
+        guard settings.hasConfiguredStorageLocation,
+              let reason = settings.lastStorageError else { return }
+        let alert = NSAlert()
+        alert.messageText = "打不开你设置的存储位置"
+        alert.informativeText = """
+        \(reason)
+
+        你的便签没有丢，只是这个 App 暂时进不去那个文件夹了。
+        在设置里重新选一次存储文件夹就行。
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "打开设置…")
+        alert.addButton(withTitle: "稍后")
+        if alert.runModal() == .alertFirstButtonReturn {
+            openSettingsWindowFromMenu(nil)
+        }
     }
 
     /// 存储位置变了之后重新装载 —— 不用重启 App。

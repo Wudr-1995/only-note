@@ -272,9 +272,50 @@ static var isRunningUnderTests: Bool {
 - 其余节流测试的造景函数补上了 `applyLoadedBody("")` ——
   模拟"编辑器已经读过磁盘内容"，否则新规则下根本不会写盘
 
+### 事故二：存储设置被静默清掉（2026-10-23 14:34）
+
+事故一修完之后，为了验证重建出来的 6 张便签，我用 DerivedData 里的构建
+启动了一次 App。App 打开了「设置」窗口，Storage 一栏写着：
+
+```
+📁 Default Location
+/Users/wudiru/Documents/only-stickies
+0 stickies · Zero KB on disk
+```
+
+—— **App 用的不是 iCloud 那个目录。**
+
+原因：`SettingsStore.resolveStorageBookmark()` 的 catch 分支里有一句
+`defaults.removeObject(forKey: kStoragePathBookmark)`。书签是
+security-scoped 的，绑在"创建它的那个 App"上；DerivedData 里的构建跟创建
+书签的那个已安装 App 签名不同 → 解析抛错 → **书签被删了** → App 静默退回
+默认位置 → 用户看到的是"便签全没了"。
+
+**这是 App 自己的 bug，跟我的改动无关，但确实是我踩中并触发的。**
+
+修法：
+
+- **解析失败不许删书签**（`testInvalidStorageBookmarkIsNotSilentlyCleared`）
+- **存一份纯路径兜底**：目录还在就重新生成一份属于当前签名的书签，
+  App 自己就修好了（`testAFailedBookmarkResolutionFallsBackToTheSavedPath`）
+- **实在打不开要说出来**：启动时弹提醒，设置页显示橙色警告 ——
+  不要静默换库（`testAFailedResolutionReportsAnErrorWhenThePathIsGoneToo`）
+
+### 重建：6 张便签的壳
+
+正文找不回来了，但元数据（uuid / 颜色 / 位置 / 字号 / 字体 / VIM / 创建日期）
+一个没丢。`db.json` 里的 `modifiedAt` 被事故刷成了事故时间，
+用 `docs/design/interaction-review/tools/restore-modified-at.swift`
+把它还原成创建时间（脚本用 App 自己的模型 + 编码器，
+干跑会验证「重编码与磁盘逐字节一致」，保证只改这一个字段）。
+
+对照表在 `~/Documents/only-stickies-recovery-20261023/README.md`。
+
 ### 教训
 
 - **测试宿主就是 App 本体**，它会打开用户的真实数据。跑测试前必须先隔离。
   这一条我前面几轮就记在 Blocker 里了，一直没做，代价是用户的真实数据。
 - **任何"把内存里的东西写回磁盘"的路径，都要先确认内存里的东西是有效的。**
   空字符串是最危险的"有效值" —— 它看起来像个合法的正文。
+- **静默降级比报错更伤。** 存储位置打不开的时候悄悄换一个库，
+  用户看到的是"便签全没了"；把"打不开了"说出来，用户 3 秒钟就能修好。
