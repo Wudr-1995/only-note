@@ -1,0 +1,122 @@
+/* 主菜单 */
+"Settings…" = "Settings…";
+"Quit only-stickies" = "Quit only-stickies";
+"File" = "File";
+"New Sticky" = "New Sticky";
+"Close Sticky" = "Close Sticky";
+"Open Sticky…" = "Open Sticky…";
+"Show Sticky" = "Show Sticky";
+"Edit" = "Edit";
+"Undo" = "Undo";
+"Redo" = "Redo";
+"Cut" = "Cut";
+"Copy" = "Copy";
+"Paste" = "Paste";
+"Select All" = "Select All";
+
+/* 便签右键菜单 / 工具栏 */
+"Color" = "Color";
+"Pin on Top" = "Pin on Top";
+"Reveal in Finder" = "Reveal in Finder";
+"Delete" = "Delete";
+"Close" = "Close";
+"Minimize" = "Minimize";
+"Font" = "Font";
+"More" = "More";
+"No Stickies" = "No Stickies";
+"Unable to Load Stickies" = "Unable to Load Stickies";
+"Search stickies" = "Search stickies";
+
+/* 纸色 */
+"Yellow" = "Yellow";
+"Blue" = "Blue";
+"Pink" = "Pink";
+"Green" = "Green";
+"Purple" = "Purple";
+"Orange" = "Orange";
+"Gray" = "Gray";
+
+/* 字体 */
+"Sans" = "Sans";
+"Serif" = "Serif";
+"Handwriting" = "Handwriting";
+"Mono" = "Mono";
+"Rounded" = "Rounded";
+
+/* VIM 芯片 */
+"Vim editing" = "Vim editing";
+"Vim editing — %@. Click to turn off." = "Vim editing — %@. Click to turn off.";
+"Toggle Vim editing (i: insert, Esc: normal)" = "Toggle Vim editing (i: insert, Esc: normal)";
+
+/* 设置页 */
+"General" = "General";
+"Appearance" = "Appearance";
+"Storage" = "Storage";
+"Change…" = "Change…";
+"Export Backup…" = "Export Backup…";
+"Use Default" = "Use Default";
+"Shortcuts" = "Shortcuts";
+"New sticky" = "New sticky";
+"Next / previous sticky" = "Next / previous sticky";
+"Source mode" = "Source mode";
+"Increase / decrease font size" = "Increase / decrease font size";
+"Aa" = "Aa";
+"New stickies look like this." = "New stickies look like this.";
+"New sticky preview" = "New sticky preview";
+"Default Sticky Color" = "Default Sticky Color";
+"New stickies start in this colour. Existing stickies keep theirs." = "New stickies start in this colour. Existing stickies keep theirs.";
+"Default Font Size" = "Default Font Size";
+"New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-." = "New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-.";
+"OK" = "OK";
+"Cancel" = "Cancel";
+"Move Existing Stickies" = "Move Existing Stickies";
+"Use This Folder Only" = "Use This Folder Only";
+"Storage location changed" = "Storage location changed";
+"Your stickies are not moved or deleted. only-stickies is now reading from the new folder." = "Your stickies are not moved or deleted. only-stickies is now reading from the new folder.";
+"Change storage location?" = "Change storage location?";
+"Move existing stickies to %@, or switch to this folder without moving current data." = "Move existing stickies to %@, or switch to this folder without moving current data.";
+"Storage moved" = "Storage moved";
+"Your stickies were copied to the new location and are now open from there. The old folder was left in place." = "Your stickies were copied to the new location and are now open from there. The old folder was left in place.";
+"Unable to move storage" = "Unable to move storage";
+"Your current storage location was not changed. Choose an empty folder or use this folder without moving existing stickies." = "Your current storage location was not changed. Choose an empty folder or use this folder without moving existing stickies.";
+"Backup exported" = "Backup exported";
+"Unable to export backup" = "Unable to export backup";
+"Export" = "Export";
+"Choose a folder. A single .zip with all your stickies will be saved there." = "Choose a folder. A single .zip with all your stickies will be saved there.";
+
+/* 欢迎页 */
+"Welcome to only-stickies" = "Welcome to only-stickies";
+"Your notes are plain .md files — open them anywhere." = "Your notes are plain .md files — open them anywhere.";
+"Use Default Location" = "Use Default Location";
+"Create My First Sticky" = "Create My First Sticky";
+"No folder selected" = "No folder selected";
+"Choose…" = "Choose…";
+
+/* 存储位置 */
+"Default Location" = "Default Location";
+"iCloud Drive" = "iCloud Drive";
+"1 sticky · %@ on disk" = "1 sticky · %@ on disk";
+"%d stickies · %@ on disk" = "%d stickies · %@ on disk";
+
+/* 日志与崩溃 */
+"Open Logs" = "Open Logs";
+"Show the log file, useful when reporting a problem" = "Show the log file, useful when reporting a problem";
+"only-stickies crashed last time" = "only-stickies crashed last time";
+"The crash log has been saved. You can open it and attach it when reporting the problem — it helps a lot." = "The crash log has been saved. You can open it and attach it when reporting the problem — it helps a lot.";
+/* 提示与错误 */
+"The note index could not be read" = "The note index could not be read";
+"db.json is empty. Starting with an empty library." = "db.json is empty. Starting with an empty library.";
+"db.json could not be parsed. A backup was saved as %@." = "db.json could not be parsed. A backup was saved as %@.";
+"The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty." = "The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty.";
+"Cannot open the storage location you chose" = "Cannot open the storage location you chose";
+"Cannot open the storage location you chose: %@" = "Cannot open the storage location you chose: %@";
+"Your stickies are not lost — this app just cannot get into that folder right now. Pick the storage folder again in Settings and it will work." = "Your stickies are not lost — this app just cannot get into that folder right now. Pick the storage folder again in Settings and it will work.";
+"Could not create the sticky" = "Could not create the sticky";
+"The storage location may be temporarily unavailable (iCloud Drive disconnected, permission expired, and so on). Try again in a moment, or check the storage location in Settings." = "The storage location may be temporarily unavailable (iCloud Drive disconnected, permission expired, and so on). Try again in a moment, or check the storage location in Settings.";
+"This sticky changed in two places" = "This sticky changed in two places";
+"The open sticky and the file on disk both changed. Choose which version to keep." = "The open sticky and the file on disk both changed. Choose which version to keep.";
+"Keep Mine" = "Keep Mine";
+"Use Disk Version" = "Use Disk Version";
+"Save Copy" = "Save Copy";
+"Delete this sticky?" = "Delete this sticky?";
+"The .md file will be moved to the Trash. This cannot be undone." = "The .md file will be moved to the Trash. This cannot be undone.";

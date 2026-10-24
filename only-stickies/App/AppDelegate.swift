@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var onboardingWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 先装诊断日志 —— 后面任何一步出错都希望留下记录。
+        Diagnostics.install()
+
         // Build window manager
         let store: NoteStore
         if Self.isRunningUnderTests {
@@ -43,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 )
             } catch {
                 NSLog("Failed to init NoteStore: \(error)")
+            Diagnostics.log("NoteStore init failed: \(error)")
                 return
             }
         }
@@ -55,10 +59,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         wm.restoreAllNotes()
 
+        Diagnostics.log("storage: \(store.rootURL.path)")
+        Diagnostics.log("notes restored: \(wm.openNoteCount)")
+
+        // 上一次崩了？告诉用户 —— 崩溃报告是给开发者看的格式，
+        // 用户得知道"上次它炸了"，才有机会把日志发出来。
+        //
+        // **测试宿主里绝对不能弹模态框**：模态会话会把整个进程的
+        // action 派发挡掉（`sendAction` 一律返回 false），
+        // 后面所有跟按钮 / 菜单有关的测试会全挂。
+        if Diagnostics.hasCrashReport(), !Self.isRunningUnderTests {
+            presentCrashNotice()
+        }
+
         // db.json 读不出来要说出来。静默地从空库开始的话，
         // 用户看到的是"便签全没了" —— 实际上只是索引坏了，
         // notes/ 里的正文可能都还在。
-        if let problem = store.lastDatabaseProblem {
+        if let problem = store.lastDatabaseProblem, !Self.isRunningUnderTests {
             presentDatabaseProblem(problem)
         }
 
@@ -139,21 +156,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowManager?.flushAllPendingContent()
     }
 
+    /// 上一次崩了 —— 告诉用户。
+    ///
+    /// macOS 的 .ips 崩溃报告是给开发者看的格式，用户不会去翻。
+    /// 这里给一句人话 + 一个"看日志"的入口，用户报问题时能把日志发出来。
+    private func presentCrashNotice() {
+        let alert = NSAlert()
+        alert.messageText = L10n.string("only-stickies crashed last time")
+        alert.informativeText = L10n.string(
+            "The crash log has been saved. You can open it and attach it when reporting the problem — it helps a lot."
+        )
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.string("Open Logs"))
+        alert.addButton(withTitle: L10n.string("OK"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            Diagnostics.revealLogs()
+        }
+        Diagnostics.clearCrashReport()
+    }
+
     /// db.json 读不出来时提醒用户。
     ///
     /// 正文文件没动，只是索引读不了 —— 这两件事必须说清楚，
     /// 不然用户会以为便签全没了。
     private func presentDatabaseProblem(_ problem: String) {
         let alert = NSAlert()
-        alert.messageText = "便签索引读不出来"
-        alert.informativeText = """
-        \(problem)
-
-        便签正文（notes/ 里的 .md 文件）没有动，只是索引读不了，
-        所以现在显示的是一张空列表。
-        """
+        alert.messageText = L10n.string("The note index could not be read")
+        alert.informativeText = L10n.string(
+            "The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty."
+        ) + "\n\n" + problem
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L10n.string("OK"))
         alert.runModal()
     }
 
@@ -166,15 +199,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func warnAboutUnreachableStorage() {
         let settings = SettingsStore.shared
         guard settings.hasConfiguredStorageLocation,
-              let reason = settings.lastStorageError else { return }
+              let reason = settings.lastStorageError,
+              !Self.isRunningUnderTests else { return }
         let alert = NSAlert()
-        alert.messageText = "打不开你设置的存储位置"
-        alert.informativeText = """
-        \(reason)
-
-        你的便签没有丢，只是这个 App 暂时进不去那个文件夹了。
-        在设置里重新选一次存储文件夹就行。
-        """
+        alert.messageText = L10n.string("Cannot open the storage location you chose")
+        alert.informativeText = L10n.string(
+            "Your stickies are not lost — this app just cannot get into that folder right now. Pick the storage folder again in Settings and it will work."
+        ) + "\n\n" + reason
         alert.alertStyle = .warning
         alert.addButton(withTitle: "打开设置…")
         alert.addButton(withTitle: "稍后")
@@ -201,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             windowManager?.reload(store: store)
         } catch {
             NSLog("Failed to reload storage: \(error)")
+            Diagnostics.log("reload storage failed: \(error)")
         }
     }
 
@@ -214,47 +246,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         let settingsItem = NSMenuItem(
-            title: "Settings…",
+            title: L10n.string("Settings…"),
             action: #selector(openSettingsWindowFromMenu(_:)),
             keyEquivalent: ","
         )
         settingsItem.target = appDelegate
         appMenu.addItem(settingsItem)
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(NSMenuItem(title: "Quit only-stickies",
+        appMenu.addItem(NSMenuItem(title: L10n.string("Quit only-stickies"),
                                    action: #selector(NSApplication.terminate(_:)),
                                    keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
 
-        let fileMenuItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        let fileMenuItem = NSMenuItem(title: L10n.string("File"), action: nil, keyEquivalent: "")
         mainMenu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "File")
-        let newItem = NSMenuItem(title: "New Sticky",
+        let fileMenu = NSMenu(title: L10n.string("File"))
+        let newItem = NSMenuItem(title: L10n.string("New Sticky"),
                                  action: #selector(WindowManager.createNewStickyFromMenu),
                                  keyEquivalent: "n")
         fileMenu.addItem(newItem)
         newItem.target = wm
-        let closeItem = NSMenuItem(title: "Close Sticky",
+        let closeItem = NSMenuItem(title: L10n.string("Close Sticky"),
                                    action: #selector(closeStickyFromMenu(_:)),
                                    keyEquivalent: "w")
         closeItem.target = appDelegate
         fileMenu.addItem(closeItem)
-        let openStickyItem = NSMenuItem(title: "Open Sticky…",
+        let openStickyItem = NSMenuItem(title: L10n.string("Open Sticky…"),
                                         action: #selector(WindowManager.openStickySearchFromMenu),
                                         keyEquivalent: "o")
         openStickyItem.keyEquivalentModifierMask = [.command, .shift]
         openStickyItem.target = wm
         fileMenu.addItem(openStickyItem)
-        let showStickyItem = NSMenuItem(title: "Show Sticky", action: nil, keyEquivalent: "")
-        let showStickyMenu = NSMenu(title: "Show Sticky")
+        let showStickyItem = NSMenuItem(title: L10n.string("Show Sticky"), action: nil, keyEquivalent: "")
+        let showStickyMenu = NSMenu(title: L10n.string("Show Sticky"))
         showStickyMenu.delegate = wm
         showStickyItem.submenu = showStickyMenu
         fileMenu.addItem(showStickyItem)
         fileMenuItem.submenu = fileMenu
 
-        let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editMenuItem = NSMenuItem(title: L10n.string("Edit"), action: nil, keyEquivalent: "")
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "Edit")
+        let editMenu = NSMenu(title: L10n.string("Edit"))
         // Undo / Redo 必须打到编辑器自己的历史上。
         //
         // 以前这两个菜单项用的是 `undo:` / `redo:` —— 那是 NSUndoManager 的。
@@ -264,36 +296,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // 而且菜单快捷键比窗口先拿到按键，⌘Z 根本到不了 CodeMirror ——
         // 只能由菜单自己转过去。
         if let appDelegate {
-            let undoItem = NSMenuItem(title: "Undo",
+            let undoItem = NSMenuItem(title: L10n.string("Undo"),
                                       action: #selector(AppDelegate.editUndo(_:)),
                                       keyEquivalent: "z")
             undoItem.target = appDelegate
             editMenu.addItem(undoItem)
-            let redoItem = NSMenuItem(title: "Redo",
+            let redoItem = NSMenuItem(title: L10n.string("Redo"),
                                       action: #selector(AppDelegate.editRedo(_:)),
                                       keyEquivalent: "Z")
             redoItem.target = appDelegate
             editMenu.addItem(redoItem)
         } else {
-            editMenu.addItem(NSMenuItem(title: "Undo",
+            editMenu.addItem(NSMenuItem(title: L10n.string("Undo"),
                                         action: Selector(("undo:")),
                                         keyEquivalent: "z"))
-            editMenu.addItem(NSMenuItem(title: "Redo",
+            editMenu.addItem(NSMenuItem(title: L10n.string("Redo"),
                                         action: Selector(("redo:")),
                                         keyEquivalent: "Z"))
         }
         editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(NSMenuItem(title: "Cut",
+        editMenu.addItem(NSMenuItem(title: L10n.string("Cut"),
                                     action: #selector(NSText.cut(_:)),
                                     keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Copy",
+        editMenu.addItem(NSMenuItem(title: L10n.string("Copy"),
                                     action: #selector(NSText.copy(_:)),
                                     keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Paste",
+        editMenu.addItem(NSMenuItem(title: L10n.string("Paste"),
                                     action: #selector(NSText.paste(_:)),
                                     keyEquivalent: "v"))
         editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(NSMenuItem(title: "Select All",
+        editMenu.addItem(NSMenuItem(title: L10n.string("Select All"),
                                     action: #selector(NSText.selectAll(_:)),
                                     keyEquivalent: "a"))
         editMenuItem.submenu = editMenu

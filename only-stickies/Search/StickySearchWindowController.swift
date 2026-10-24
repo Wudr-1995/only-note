@@ -68,7 +68,7 @@ final class StickySearchWindowController: NSWindowController, NSTableViewDataSou
     private func buildContent() {
         guard let contentView = window?.contentView else { return }
 
-        searchField.placeholderString = "Search stickies"
+        searchField.placeholderString = L10n.string("Search stickies")
         searchField.delegate = self
         searchField.target = self
         searchField.action = #selector(searchDidChange(_:))

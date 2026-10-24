@@ -1,0 +1,137 @@
+# 上线准备（2026-10-24）
+
+这一轮做三件事：**简体中文本地化**、**崩溃兜底**、**更新路径**（MAS 侧）。
+分发渠道定了：**Mac App Store**。
+
+---
+
+## 一、简体中文本地化
+
+### 怎么做的
+
+键用**英文原文**。一张表 `Localizable.strings`，两份：
+
+```
+only-stickies/Resources/en.lproj/Localizable.strings
+only-stickies/Resources/zh-Hans.lproj/Localizable.strings
+```
+
+- **SwiftUI** 的 `Text("…")` / `Button("…")` 用的是 `LocalizedStringKey`，
+  **自动**查表 —— 那些地方一行代码都不用改。
+- **AppKit** 的 `NSMenuItem(title:)`、`alert.messageText`、`toolTip`
+  这些是普通 String，得显式 `L10n.string("…")`（`only-stickies/Settings/L10n.swift`）。
+- 查不到就回落到英文原文（`NSLocalizedString` 的 `value:` 参数），不会显示成空的。
+
+100 个键，en / zh-Hans 完全一致，无空值。
+
+### 守卫测试
+
+`only-stickiesTests/Settings/LocalizationTests.swift`（5 条）：
+
+1. 中文表的键跟英文表**完全一致**（不多不少）
+2. 没有空值
+3. **代码里用到的每个键都必须在表里** —— 扫源码里的 `L10n.string("…")`、
+   `Text("…")`、`Button("…")`、`.help("…")` 这些字面量。
+   以后新加一个字符串忘了翻译，这条测试会红。
+4. 格式化字符串不崩（见下）
+5. 中文值不能跟英文一样（专有名词除外）
+
+### 踩到的坑
+
+**格式化字符串的参数顺序必须跟占位符严格对上。**
+
+`"1 sticky · %@ on disk"` 只有**一个** `%@`，我却按 `%d`、`%@` 的顺序传了两个参数
+（`noteCount` 是 Int）。结果 `%@` 去对一个 Int 调 NSString 的方法 —— **直接 SIGSEGV**：
+
+```
+EXC_BAD_ACCESS / SIGSEGV
+__CFSTRING_IS_CALLING_OUT_TO_AN_OBJECT_FORMAT_ARGUMENT_WITH_CONTEXT__
+```
+
+是那条统计摘要的测试把它抓出来的。
+
+**信号处理函数里不能分配内存。** 崩溃标记的内容原本是字符串插值拼的 ——
+再崩一次，标记就写不下来了。改成 `StaticString`（字节在静态内存里）。
+
+---
+
+## 二、崩溃兜底
+
+### 日志
+
+`only-stickies/System/Diagnostics.swift`。
+
+- 日志目录：`~/Library/Logs/only-stickies/`（沙盒下自动落进 App 容器）
+- 单文件上限 512KB，超了转存一份 `.1`
+- 记关键事件：启动、存储位置、恢复了几张便签、各类错误
+- 设置页底部有「打开日志」按钮（用户报问题时能直接把日志发出来）
+
+### 崩溃标记
+
+- 未捕获的 Objective-C 异常 → 写异常名/原因/调用栈 + 日志尾部
+- 致命信号（SIGSEGV / SIGBUS / SIGABRT / SIGILL / SIGFPE）→ 写一行标记，
+  然后把处理方式还原成默认，**系统照常生成 .ips**，我们只是额外留一份
+
+**下次启动时弹一句「上次崩了」**，并给一个「打开日志」的入口。
+看过之后把标记清掉。
+
+### 三个坑
+
+1. **标记 = 文件里有内容，不是文件存在。**
+   信号处理用的 fd 是启动时就打开的 —— 那会把标记文件**创建出来**。
+   以前按"文件存在"判断，于是**每次启动都误报"上次崩了"**。
+
+2. **清标记要截断，不能删。** 信号处理函数还攥着那个 fd，
+   删了文件，标记就写进了一个没人看得见的 inode。
+
+3. **测试宿主里绝对不能弹模态框。**
+   模态会话会把整个进程的 action 派发挡掉（`sendAction` 一律返回 false），
+   后面所有跟按钮 / 菜单有关的测试会**全挂**。
+   现在启动时的三个提示（崩溃 / 索引读不出来 / 存储位置打不开）
+   在 `AppDelegate.isRunningUnderTests` 时一律不弹。
+
+---
+
+## 三、更新路径（MAS）
+
+**MAS 自带自动更新**，App 里不需要 Sparkle / Homebrew 那套。
+这一轮实际做的是**保证升级不丢数据**：
+
+| 风险 | 状态 |
+|---|---|
+| db.json 结构变了，老用户读不了 | ✅ `Note` 的解码全是 `decodeIfPresent` + 旧字段兜底（`fontSize` 走 legacy fallback） |
+| 存储位置的 security-scoped 书签在换签名后失效 | ✅ 存了纯路径兜底，重新生成当前签名的书签；**Developer ID 签名后这个问题自然消失**（签名稳定 → designated requirement 稳定） |
+| 升级后旧库读不出来就静默换库 | ✅ 读不出来会备份 + 提示，不静默清空 |
+
+`schemaVersion` 写了但从来没被检查过 —— 现在结构是 v1 且解码向后兼容，
+暂时不需要迁移。`only-stickies/Storage/StorageMigrator.swift` 是**换存储目录**
+用的迁移，不是 schema 迁移，别混。
+
+---
+
+## 四、Mac App Store 的前提（还没做，另起一轮）
+
+1. **必须开 App Sandbox**（现在 `com.apple.security.app-sandbox: false`）。
+   开了之后 **默认存储位置 `~/Documents/only-stickies` 拿不到授权** ——
+   沙盒下 `~/Documents` 只能靠用户手动选。产品的核心承诺
+   「纯 .md 文件、随时能打开」要重新设计落点。
+2. **iCloud Drive 那个选项要换实现**。沙盒里没有 iCloud 容器授权就看不到用户的
+   `iCloud Drive/`；给了授权也只能用**App 自己的容器**
+   （`iCloud Drive/开发者名/Documents/`），不是用户那个根目录。
+3. **需要付费开发者账号**配 iCloud 容器 + 上架。
+4. **隐私清单**（`PrivacyInfo.xcprivacy`）—— App Store 现在要求。
+   理由码要按 Apple 当前清单核对后再写。
+
+**不上 Mac App Store 的话**：Homebrew cask 或官网直装（公证 DMG）便宜得多，
+而且不用跟沙盒打架。
+
+---
+
+## 五、这次的证据
+
+| | |
+|---|---|
+| Swift 单测 | **196 / 0**（Debug 与 Release 都跑过），比上轮 +10 |
+| JS 单测 | 127 / 0（这轮没动 JS） |
+| 中文确实生效 | 测试里读到的菜单标题是「剪切」「关闭」「置顶」「颜色」「字体」「更多」 |
+| 本地化守卫 | en / zh-Hans 各 100 键，键集完全一致，代码里用到的键全部有翻译 |

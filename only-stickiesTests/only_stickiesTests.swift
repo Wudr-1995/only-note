@@ -29,24 +29,24 @@ final class only_stickiesTests: XCTestCase {
         let windowManager = WindowManager(store: store)
 
         let menu = AppDelegate.buildMainMenu(windowManager: windowManager)
-        let editMenu = try XCTUnwrap(menu.item(withTitle: "Edit")?.submenu)
+        let editMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("Edit"))?.submenu)
 
-        let cut = try XCTUnwrap(editMenu.item(withTitle: "Cut"))
+        let cut = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Cut")))
         XCTAssertEqual(cut.action, #selector(NSText.cut(_:)))
         XCTAssertEqual(cut.keyEquivalent, "x")
         XCTAssertNil(cut.target)
 
-        let copy = try XCTUnwrap(editMenu.item(withTitle: "Copy"))
+        let copy = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Copy")))
         XCTAssertEqual(copy.action, #selector(NSText.copy(_:)))
         XCTAssertEqual(copy.keyEquivalent, "c")
         XCTAssertNil(copy.target)
 
-        let paste = try XCTUnwrap(editMenu.item(withTitle: "Paste"))
+        let paste = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Paste")))
         XCTAssertEqual(paste.action, #selector(NSText.paste(_:)))
         XCTAssertEqual(paste.keyEquivalent, "v")
         XCTAssertNil(paste.target)
 
-        let selectAll = try XCTUnwrap(editMenu.item(withTitle: "Select All"))
+        let selectAll = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Select All")))
         XCTAssertEqual(selectAll.action, #selector(NSText.selectAll(_:)))
         XCTAssertEqual(selectAll.keyEquivalent, "a")
         XCTAssertNil(selectAll.target)
@@ -59,8 +59,8 @@ final class only_stickiesTests: XCTestCase {
         let appDelegate = AppDelegate()
 
         let menu = AppDelegate.buildMainMenu(windowManager: windowManager, appDelegate: appDelegate)
-        let fileMenu = try XCTUnwrap(menu.item(withTitle: "File")?.submenu)
-        let closeItem = try XCTUnwrap(fileMenu.item(withTitle: "Close Sticky"))
+        let fileMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("File"))?.submenu)
+        let closeItem = try XCTUnwrap(fileMenu.item(withTitle: L10n.string("Close Sticky")))
 
         XCTAssertEqual(closeItem.keyEquivalent, "w")
         XCTAssertEqual(closeItem.target as? AppDelegate, appDelegate)
@@ -81,14 +81,14 @@ final class only_stickiesTests: XCTestCase {
         let appDelegate = AppDelegate()
 
         let menu = AppDelegate.buildMainMenu(windowManager: windowManager, appDelegate: appDelegate)
-        let editMenu = try XCTUnwrap(menu.item(withTitle: "Edit")?.submenu)
+        let editMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("Edit"))?.submenu)
 
-        let undo = try XCTUnwrap(editMenu.item(withTitle: "Undo"))
+        let undo = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Undo")))
         XCTAssertEqual(undo.keyEquivalent, "z")
         XCTAssertEqual(undo.target as? AppDelegate, appDelegate)
         XCTAssertEqual(undo.action, NSSelectorFromString("editUndo:"))
 
-        let redo = try XCTUnwrap(editMenu.item(withTitle: "Redo"))
+        let redo = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Redo")))
         XCTAssertEqual(redo.keyEquivalent, "Z")
         XCTAssertEqual(redo.target as? AppDelegate, appDelegate)
         XCTAssertEqual(redo.action, NSSelectorFromString("editRedo:"))
@@ -101,9 +101,9 @@ final class only_stickiesTests: XCTestCase {
         let windowManager = WindowManager(store: store)
 
         let menu = AppDelegate.buildMainMenu(windowManager: windowManager)
-        let editMenu = try XCTUnwrap(menu.item(withTitle: "Edit")?.submenu)
+        let editMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("Edit"))?.submenu)
 
-        let undo = try XCTUnwrap(editMenu.item(withTitle: "Undo"))
+        let undo = try XCTUnwrap(editMenu.item(withTitle: L10n.string("Undo")))
         XCTAssertEqual(undo.action, NSSelectorFromString("undo:"))
         XCTAssertNil(undo.target)
     }

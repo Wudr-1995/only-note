@@ -4,22 +4,22 @@ enum StickyContextMenu {
     static func install(on window: NSWindow, controller: StickyWindowController) {
         let menu = NSMenu()
 
-        menu.addItem(NSMenuItem(title: "Cut",
+        menu.addItem(NSMenuItem(title: L10n.string("Cut"),
                                 action: #selector(NSText.cut(_:)),
                                 keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Copy",
+        menu.addItem(NSMenuItem(title: L10n.string("Copy"),
                                 action: #selector(NSText.copy(_:)),
                                 keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Paste",
+        menu.addItem(NSMenuItem(title: L10n.string("Paste"),
                                 action: #selector(NSText.paste(_:)),
                                 keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
 
         // Color submenu
-        let colorItem = NSMenuItem(title: "Color", action: nil, keyEquivalent: "")
+        let colorItem = NSMenuItem(title: L10n.string("Color"), action: nil, keyEquivalent: "")
         let colorMenu = NSMenu()
         for color in NoteColor.allCases {
-            let item = NSMenuItem(title: color.rawValue.capitalized,
+            let item = NSMenuItem(title: color.displayName(),
                                   action: #selector(StickyContextMenuActions.setColor(_:)),
                                   keyEquivalent: "")
             item.target = StickyContextMenuActions.shared
@@ -32,7 +32,7 @@ enum StickyContextMenu {
         menu.addItem(colorItem)
 
         // Pin toggle
-        let pinItem = NSMenuItem(title: "Pin on Top",
+        let pinItem = NSMenuItem(title: L10n.string("Pin on Top"),
                                  action: #selector(StickyContextMenuActions.togglePin(_:)),
                                  keyEquivalent: "")
         pinItem.target = StickyContextMenuActions.shared
@@ -40,7 +40,7 @@ enum StickyContextMenu {
         menu.addItem(pinItem)
 
         // Reveal in Finder
-        let revealItem = NSMenuItem(title: "Reveal in Finder",
+        let revealItem = NSMenuItem(title: L10n.string("Reveal in Finder"),
                                     action: #selector(StickyContextMenuActions.revealInFinder(_:)),
                                     keyEquivalent: "")
         revealItem.target = StickyContextMenuActions.shared
@@ -50,7 +50,7 @@ enum StickyContextMenu {
         menu.addItem(NSMenuItem.separator())
 
         // Delete
-        let deleteItem = NSMenuItem(title: "Delete",
+        let deleteItem = NSMenuItem(title: L10n.string("Delete"),
                                     action: #selector(StickyContextMenuActions.delete(_:)),
                                     keyEquivalent: "")
         deleteItem.target = StickyContextMenuActions.shared
@@ -62,7 +62,7 @@ enum StickyContextMenu {
     }
 
     static func updateColorItems(in menu: NSMenu, for controller: StickyWindowController) {
-        guard let colorMenu = menu.item(withTitle: "Color")?.submenu else { return }
+        guard let colorMenu = menu.item(withTitle: L10n.string("Color"))?.submenu else { return }
 
         for item in colorMenu.items {
             guard let dict = item.representedObject as? [String: Any],

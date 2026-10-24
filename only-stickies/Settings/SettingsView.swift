@@ -146,10 +146,15 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         HStack {
-            Text("only-stickies \(appVersion)")
+            Text(verbatim: "only-stickies \(appVersion)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
+            Button("Open Logs") { Diagnostics.revealLogs() }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(L10n.string("Show the log file, useful when reporting a problem"))
         }
     }
 
@@ -238,7 +243,7 @@ struct SettingsView: View {
                     ),
                     in: NoteFontSize.range
                 )
-                Text("\(Int(newStickyFontSize)) px")
+                Text(verbatim: "\(Int(newStickyFontSize)) px")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(width: 38, alignment: .trailing)
@@ -300,8 +305,8 @@ struct SettingsView: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Export"
-        panel.message = "Choose a folder. A single .zip with all your stickies will be saved there."
+        panel.prompt = L10n.string("Export")
+        panel.message = L10n.string("Choose a folder. A single .zip with all your stickies will be saved there.")
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -330,22 +335,24 @@ struct SettingsView: View {
 
     private func showStorageChangeNotice() {
         let alert = NSAlert()
-        alert.messageText = "Storage location changed"
+        alert.messageText = L10n.string("Storage location changed")
         alert.informativeText = SettingsActions.storageChangeNotice
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.string("OK"))
         alert.runModal()
     }
 
     private func askStorageChangeMode(for url: URL) -> StorageChangeMode {
         let alert = NSAlert()
-        alert.messageText = "Change storage location?"
-        alert.informativeText =
-            "Move existing stickies to \(url.path), or switch to this folder without moving current data."
+        alert.messageText = L10n.string("Change storage location?")
+        alert.informativeText = L10n.string(
+            "Move existing stickies to %@, or switch to this folder without moving current data.",
+            url.path
+        )
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "Move Existing Stickies")
-        alert.addButton(withTitle: "Use This Folder Only")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.string("Move Existing Stickies"))
+        alert.addButton(withTitle: L10n.string("Use This Folder Only"))
+        alert.addButton(withTitle: L10n.string("Cancel"))
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -359,34 +366,36 @@ struct SettingsView: View {
 
     private func showStorageMoveNotice() {
         let alert = NSAlert()
-        alert.messageText = "Storage moved"
-        alert.informativeText =
+        alert.messageText = L10n.string("Storage moved")
+        alert.informativeText = L10n.string(
             "Your stickies were copied to the new location and are now open from there. The old folder was left in place."
+        )
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.string("OK"))
         alert.runModal()
     }
 
     private func showStorageMoveError(_ error: Error) {
         let alert = NSAlert(error: error)
-        alert.messageText = "Unable to move storage"
-        alert.informativeText =
+        alert.messageText = L10n.string("Unable to move storage")
+        alert.informativeText = L10n.string(
             "Your current storage location was not changed. Choose an empty folder or use this folder without moving existing stickies."
+        )
         alert.runModal()
     }
 
     private func showBackupNotice(backupURL: URL) {
         let alert = NSAlert()
-        alert.messageText = "Backup exported"
+        alert.messageText = L10n.string("Backup exported")
         alert.informativeText = "\(backupURL.lastPathComponent)\n\n\(backupURL.path)"
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.string("OK"))
         alert.runModal()
     }
 
     private func showBackupError(_ error: Error) {
         let alert = NSAlert(error: error)
-        alert.messageText = "Unable to export backup"
+        alert.messageText = L10n.string("Unable to export backup")
         alert.runModal()
     }
 
@@ -426,8 +435,8 @@ private struct ColorSwatch: View {
                 )
         }
         .buttonStyle(.plain)
-        .help(color.rawValue.capitalized)
-        .accessibilityLabel(color.rawValue.capitalized)
+        .help(color.displayName())
+        .accessibilityLabel(color.displayName())
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
@@ -439,8 +448,9 @@ enum StorageChangeMode {
 }
 
 enum SettingsActions {
-    static let storageChangeNotice =
+    static let storageChangeNotice = L10n.string(
         "Your stickies are not moved or deleted. only-stickies is now reading from the new folder."
+    )
 
     static func changeStorage(to url: URL, settings: SettingsStore = .shared) {
         settings.saveStorageBookmark(url)

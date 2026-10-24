@@ -17,6 +17,8 @@ final class WindowManager: NSObject, NSMenuDelegate {
     }()
 
     private(set) var store: NoteStore
+    /// 现在开着几张便签。
+    var openNoteCount: Int { controllers.count }
     var conflictResolutionProvider: ((StickyWindowController, String, String) -> StickyConflictResolution?)?
     private var controllers: [UUID: StickyWindowController] = [:]
     private var stickyOffsetIndex: Int = 0
@@ -64,6 +66,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
             try store.saveDatabase(db)
         } catch {
             NSLog("Failed to create note: \(error)")
+            Diagnostics.log("create note failed: \(error)")
             // 别在目录里留一个孤零零的 .md —— 用户看到的是"文件出来了，
             // 却没有便签打开"。清掉，再把原因说出来。
             try? store.removeNoteFile(id: id)
@@ -84,13 +87,10 @@ final class WindowManager: NSObject, NSMenuDelegate {
     /// 做成可注入的：默认弹窗，测试里换成空实现（弹窗会卡住测试）。
     var creationFailurePresenter: ((Error) -> Void) = { error in
         let alert = NSAlert()
-        alert.messageText = "创建便签失败"
-        alert.informativeText = """
-        \(error.localizedDescription)
-
-        存储位置可能暂时不可用（iCloud Drive 断连、权限失效之类）。
-        稍后再试一次，或者到设置里检查一下存储位置。
-        """
+        alert.messageText = L10n.string("Could not create the sticky")
+        alert.informativeText = L10n.string(
+            "The storage location may be temporarily unavailable (iCloud Drive disconnected, permission expired, and so on). Try again in a moment, or check the storage location in Settings."
+        )
         alert.alertStyle = .warning
         alert.addButton(withTitle: "好")
         alert.runModal()
@@ -181,7 +181,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
             }
 
             guard !notes.isEmpty else {
-                let item = NSMenuItem(title: "No Stickies", action: nil, keyEquivalent: "")
+                let item = NSMenuItem(title: L10n.string("No Stickies"), action: nil, keyEquivalent: "")
                 item.isEnabled = false
                 menu.addItem(item)
                 return
@@ -208,7 +208,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
                 menu.addItem(item)
             }
         } catch {
-            let item = NSMenuItem(title: "Unable to Load Stickies", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: L10n.string("Unable to Load Stickies"), action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.addItem(item)
         }
@@ -407,12 +407,12 @@ final class WindowManager: NSObject, NSMenuDelegate {
 
     private func askUserToResolveConflict(for controller: StickyWindowController) -> StickyConflictResolution? {
         let alert = NSAlert()
-        alert.messageText = "This sticky changed in two places"
-        alert.informativeText = "The open sticky and the file on disk both changed. Choose which version to keep."
+        alert.messageText = L10n.string("This sticky changed in two places")
+        alert.informativeText = L10n.string("The open sticky and the file on disk both changed. Choose which version to keep.")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Keep Mine")
-        alert.addButton(withTitle: "Use Disk Version")
-        alert.addButton(withTitle: "Save Copy")
+        alert.addButton(withTitle: L10n.string("Keep Mine"))
+        alert.addButton(withTitle: L10n.string("Use Disk Version"))
+        alert.addButton(withTitle: L10n.string("Save Copy"))
         controller.window?.makeKeyAndOrderFront(nil)
         switch alert.runModal() {
         case .alertFirstButtonReturn:

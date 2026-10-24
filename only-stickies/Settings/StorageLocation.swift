@@ -27,10 +27,10 @@ enum StorageLocation {
     /// - 别的 → 文件夹名
     static func displayName(for url: URL, isDefault: Bool) -> String {
         if isDefault {
-            return "Default Location"
+            return L10n.string("Default Location")
         }
         if isICloudDrive(url) {
-            return "iCloud Drive"
+            return L10n.string("iCloud Drive")
         }
         let name = url.lastPathComponent
         return name.isEmpty ? url.path : name

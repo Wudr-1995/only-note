@@ -68,7 +68,7 @@ final class NoteStore {
         // 以前这里直接抛错，后果是：便签一个都不恢复、**新建便签也静默失败**
         // ——只在目录里留一个孤零零的 .md，窗口不出现。
         guard !data.isEmpty else {
-            lastDatabaseProblem = "db.json 是空的，已经按空库重新开始"
+            lastDatabaseProblem = L10n.string("db.json is empty. Starting with an empty library.")
             return Database()
         }
 
@@ -80,7 +80,7 @@ final class NoteStore {
             }
         } catch {
             // 解不开 —— 备份一份，别把用户的东西直接扔了。
-            lastDatabaseProblem = "db.json 解析失败，已经备份成 \(backupName)"
+            lastDatabaseProblem = L10n.string("db.json could not be parsed. A backup was saved as %@.", backupName)
             let backup = rootURL.appendingPathComponent(backupName)
             try? FileManager.default.copyItem(at: dbURL, to: backup)
             return Database()
@@ -245,9 +245,11 @@ struct StorageStats: Equatable {
 
     /// 人话摘要，给设置页用。
     var summary: String {
-        let count = "\(noteCount) \(noteCount == 1 ? "sticky" : "stickies")"
         let size = ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file)
-        return "\(count) · \(size) on disk"
+        if noteCount == 1 {
+            return L10n.string("1 sticky · %@ on disk", size)
+        }
+        return L10n.string("%d stickies · %@ on disk", noteCount, size)
     }
 
     /// 量一个存储目录。

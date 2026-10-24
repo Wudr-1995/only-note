@@ -4,13 +4,13 @@ import XCTest
 final class StorageLocationTests: XCTestCase {
     /// iCloud Drive 的路径里有 `com~apple~CloudDocs` 这个容器目录名。
     ///
-    /// 用户不认识它 —— 设置页要显示 "iCloud Drive"，不能把这串内部实现名
-    /// 甩给用户当标题。
+    /// 用户不认识它 —— 设置页要显示 "iCloud Drive" 这个产品名，
+    /// 不能把这串内部实现名甩给用户当标题。
     func testDetectsICloudDrivePaths() {
         let icloud = URL(fileURLWithPath:
             "/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/only-stickies")
         XCTAssertTrue(StorageLocation.isICloudDrive(icloud))
-        XCTAssertEqual(StorageLocation.displayName(for: icloud, isDefault: false), "iCloud Drive")
+        XCTAssertEqual(StorageLocation.displayName(for: icloud, isDefault: false), L10n.string("iCloud Drive"))
         XCTAssertEqual(StorageLocation.symbolName(for: icloud), "icloud")
     }
 
@@ -25,7 +25,7 @@ final class StorageLocationTests: XCTestCase {
         let defaultURL = URL(fileURLWithPath: "/Users/someone/Documents/only-stickies")
         XCTAssertEqual(
             StorageLocation.displayName(for: defaultURL, isDefault: true),
-            "Default Location"
+            L10n.string("Default Location")
         )
     }
 }

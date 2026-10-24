@@ -85,6 +85,20 @@
     App 自己就修好了。
   - 实在打不开（路径也没了）要说出来：启动时弹提醒，设置页显示橙色警告。
     **不要静默换库。**
+- **用户可见的字符串一律走本地化表**（`only-stickies/Resources/*.lproj/Localizable.strings`）。
+  键用英文原文。SwiftUI 的 `Text("…")` 自动查表；AppKit 的
+  `NSMenuItem(title:)` / `alert.messageText` / `toolTip` 要显式 `L10n.string("…")`。
+  `LocalizationTests` 会扫源码，**新加的字符串忘了翻译就会红**。
+- **格式化字符串的参数顺序必须跟占位符严格对上**。
+  `%@` 拿到一个 Int 的话，CoreFoundation 会去对那个 Int 调 NSString 的方法 ——
+  **直接 SIGSEGV**。
+- **信号处理函数里不能分配内存**（不能字符串插值、不能拼 String）——
+  再崩一次，崩溃标记就写不下来了。用 `StaticString`。
+- **崩溃标记看的是"文件里有内容"，不是"文件存在"**：
+  信号处理用的 fd 是启动时就打开的，会把标记文件创建出来。
+  清标记要**截断**而不是删除 —— handler 还攥着那个 fd。
+- **测试宿主里不能弹模态框**：模态会话会把整个进程的 action 派发挡掉
+  （`sendAction` 一律返回 false），后面所有跟按钮 / 菜单有关的测试会全挂。
 - **db.json 在 NoteStore 里有内存副本**（`NoteStore.cachedDatabase`）。
   改元数据不再为了改一个字段把整个文件读回来一遍。
   代价：外部直接改 db.json 不会实时看到（重启才生效）——
@@ -131,6 +145,8 @@ macOS 系统选中区对页面的对比度也只有 1.2:1 一档。3:1 的非文
 
 ## 样板页面
 
+- `docs/design/release-prep/README.md`：上线准备记录（2026-10-24）——
+  简体中文本地化、崩溃兜底、更新路径，以及 Mac App Store 还差什么。
 - `docs/design/vim-mode-comparison/harness/editor-vim.html`：编辑器三模式渲染样板，取值以真实 `editor.css` 与 `codemirror.bundle.js` 为准。
 - `docs/design/vim-mode-comparison/harness/editor-sel.html`：选中区处理在 7 种底色上的并排对比样板。
 - `docs/design/settings-review/README.md`：设置页的复核结论与落地记录（2026-10-23）。

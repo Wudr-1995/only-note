@@ -434,9 +434,9 @@ final class StickyWindowControllerTests: XCTestCase {
 
         XCTAssertNotNil(webView.menu)
         XCTAssertNotNil(webView.menu(for: NSEvent()))
-        XCTAssertEqual(webView.menu?.items.first?.title, "Cut")
-        XCTAssertEqual(webView.menu(for: NSEvent())?.items.first?.title, "Cut")
-        XCTAssertNotNil(webView.menu?.item(withTitle: "Color"))
+        XCTAssertEqual(webView.menu?.items.first?.title, L10n.string("Cut"))
+        XCTAssertEqual(webView.menu(for: NSEvent())?.items.first?.title, L10n.string("Cut"))
+        XCTAssertNotNil(webView.menu?.item(withTitle: L10n.string("Color")))
     }
 
     func testStickyContextMenuIncludesStandardEditCommands() throws {
@@ -454,15 +454,15 @@ final class StickyWindowControllerTests: XCTestCase {
         defer { controller.window?.close() }
 
         let menu = try XCTUnwrap(controller.window?.contentView?.menu)
-        let cut = try XCTUnwrap(menu.item(withTitle: "Cut"))
+        let cut = try XCTUnwrap(menu.item(withTitle: L10n.string("Cut")))
         XCTAssertEqual(cut.action, #selector(NSText.cut(_:)))
         XCTAssertNil(cut.target)
 
-        let copy = try XCTUnwrap(menu.item(withTitle: "Copy"))
+        let copy = try XCTUnwrap(menu.item(withTitle: L10n.string("Copy")))
         XCTAssertEqual(copy.action, #selector(NSText.copy(_:)))
         XCTAssertNil(copy.target)
 
-        let paste = try XCTUnwrap(menu.item(withTitle: "Paste"))
+        let paste = try XCTUnwrap(menu.item(withTitle: L10n.string("Paste")))
         XCTAssertEqual(paste.action, #selector(NSText.paste(_:)))
         XCTAssertNil(paste.target)
     }
@@ -482,9 +482,9 @@ final class StickyWindowControllerTests: XCTestCase {
         defer { controller.window?.close() }
 
         let menu = try XCTUnwrap(controller.window?.contentView?.menu)
-        let colorMenu = try XCTUnwrap(menu.item(withTitle: "Color")?.submenu)
-        let blueItem = try XCTUnwrap(colorMenu.item(withTitle: "Blue"))
-        let yellowItem = try XCTUnwrap(colorMenu.item(withTitle: "Yellow"))
+        let colorMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("Color"))?.submenu)
+        let blueItem = try XCTUnwrap(colorMenu.item(withTitle: L10n.string("Blue")))
+        let yellowItem = try XCTUnwrap(colorMenu.item(withTitle: L10n.string("Yellow")))
 
         XCTAssertNotNil(blueItem.image)
         XCTAssertNotNil(yellowItem.image)
@@ -507,9 +507,9 @@ final class StickyWindowControllerTests: XCTestCase {
         defer { controller.window?.close() }
 
         let menu = try XCTUnwrap(controller.window?.contentView?.menu)
-        let colorMenu = try XCTUnwrap(menu.item(withTitle: "Color")?.submenu)
-        let blueItem = try XCTUnwrap(colorMenu.item(withTitle: "Blue"))
-        let pinkItem = try XCTUnwrap(colorMenu.item(withTitle: "Pink"))
+        let colorMenu = try XCTUnwrap(menu.item(withTitle: L10n.string("Color"))?.submenu)
+        let blueItem = try XCTUnwrap(colorMenu.item(withTitle: L10n.string("Blue")))
+        let pinkItem = try XCTUnwrap(colorMenu.item(withTitle: L10n.string("Pink")))
 
         controller.setColor(.pink)
         StickyContextMenu.updateColorItems(in: menu, for: controller)
@@ -810,12 +810,12 @@ final class StickyWindowControllerTests: XCTestCase {
 
         XCTAssertNotNil(controller.toolbarView)
         XCTAssertEqual(controller.toolbarView?.frame.height, 28)
-        XCTAssertEqual(controller.closeButton?.toolTip, "Close")
-        XCTAssertEqual(controller.minimizeButton?.toolTip, "Minimize")
-        XCTAssertEqual(controller.pinButton?.toolTip, "Pin on Top")
-        XCTAssertEqual(controller.colorButton?.toolTip, "Color")
-        XCTAssertEqual(controller.fontButton?.toolTip, "Font")
-        XCTAssertEqual(controller.moreButton?.toolTip, "More")
+        XCTAssertEqual(controller.closeButton?.toolTip, L10n.string("Close"))
+        XCTAssertEqual(controller.minimizeButton?.toolTip, L10n.string("Minimize"))
+        XCTAssertEqual(controller.pinButton?.toolTip, L10n.string("Pin on Top"))
+        XCTAssertEqual(controller.colorButton?.toolTip, L10n.string("Color"))
+        XCTAssertEqual(controller.fontButton?.toolTip, L10n.string("Font"))
+        XCTAssertEqual(controller.moreButton?.toolTip, L10n.string("More"))
     }
 
     func testTrafficButtonsExposeHoverAndPressedFeedback() throws {

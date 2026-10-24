@@ -420,19 +420,19 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         toolbar.addSubview(previewLabel)
         self.collapsedPreviewLabel = previewLabel
 
-        let closeButton = makeTrafficButton(color: .systemRed, accessibilityLabel: "Close")
+        let closeButton = makeTrafficButton(color: .systemRed, accessibilityLabel: L10n.string("Close"))
         closeButton.target = self
         closeButton.action = #selector(toolbarClose(_:))
         toolbar.addSubview(closeButton)
         self.closeButton = closeButton
 
-        let minimizeButton = makeTrafficButton(color: .systemYellow, accessibilityLabel: "Minimize")
+        let minimizeButton = makeTrafficButton(color: .systemYellow, accessibilityLabel: L10n.string("Minimize"))
         minimizeButton.target = self
         minimizeButton.action = #selector(toolbarMinimize(_:))
         toolbar.addSubview(minimizeButton)
         self.minimizeButton = minimizeButton
 
-        let pinButton = makeToolbarButton(symbolName: "pin", accessibilityLabel: "Pin on Top")
+        let pinButton = makeToolbarButton(symbolName: "pin", accessibilityLabel: L10n.string("Pin on Top"))
         pinButton.target = self
         pinButton.action = #selector(toolbarTogglePin(_:))
         toolbar.addSubview(pinButton)
@@ -444,19 +444,19 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         toolbar.addSubview(modeChip)
         self.modeChipButton = modeChip
 
-        let colorButton = makeToolbarButton(symbolName: "paintpalette", accessibilityLabel: "Color")
+        let colorButton = makeToolbarButton(symbolName: "paintpalette", accessibilityLabel: L10n.string("Color"))
         colorButton.target = self
         colorButton.action = #selector(toolbarShowColorMenu(_:))
         toolbar.addSubview(colorButton)
         self.colorButton = colorButton
 
-        let fontButton = makeToolbarButton(symbolName: "textformat", accessibilityLabel: "Font")
+        let fontButton = makeToolbarButton(symbolName: "textformat", accessibilityLabel: L10n.string("Font"))
         fontButton.target = self
         fontButton.action = #selector(toolbarShowFontMenu(_:))
         toolbar.addSubview(fontButton)
         self.fontButton = fontButton
 
-        let moreButton = makeToolbarButton(symbolName: "ellipsis", accessibilityLabel: "More")
+        let moreButton = makeToolbarButton(symbolName: "ellipsis", accessibilityLabel: L10n.string("More"))
         moreButton.target = self
         moreButton.action = #selector(toolbarShowMoreMenu(_:))
         toolbar.addSubview(moreButton)
@@ -606,7 +606,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private func makeColorMenu() -> NSMenu {
         let menu = NSMenu()
         for color in NoteColor.allCases {
-            let item = NSMenuItem(title: color.rawValue.capitalized,
+            let item = NSMenuItem(title: color.displayName(),
                                   action: #selector(toolbarSetColor(_:)),
                                   keyEquivalent: "")
             item.target = self
@@ -635,7 +635,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     private func makeMoreMenu() -> NSMenu {
         let menu = NSMenu()
 
-        let revealItem = NSMenuItem(title: "Reveal in Finder",
+        let revealItem = NSMenuItem(title: L10n.string("Reveal in Finder"),
                                     action: #selector(toolbarRevealInFinder(_:)),
                                     keyEquivalent: "")
         revealItem.target = self
@@ -643,7 +643,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
         menu.addItem(NSMenuItem.separator())
 
-        let deleteItem = NSMenuItem(title: "Delete",
+        let deleteItem = NSMenuItem(title: L10n.string("Delete"),
                                     action: #selector(toolbarDelete(_:)),
                                     keyEquivalent: "")
         deleteItem.target = self
@@ -668,11 +668,11 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     private func displayName(for family: NoteFontFamily) -> String {
         switch family {
-        case .sans: return "Sans"
-        case .serif: return "Serif"
-        case .handwriting: return "Handwriting"
-        case .mono: return "Mono"
-        case .rounded: return "Rounded"
+        case .sans: return L10n.string("Sans")
+        case .serif: return L10n.string("Serif")
+        case .handwriting: return L10n.string("Handwriting")
+        case .mono: return L10n.string("Mono")
+        case .rounded: return L10n.string("Rounded")
         }
     }
 
@@ -991,11 +991,11 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
 
     func requestDelete() {
         let alert = NSAlert()
-        alert.messageText = "Delete this sticky?"
-        alert.informativeText = "The .md file will be moved to the Trash. This cannot be undone."
+        alert.messageText = L10n.string("Delete this sticky?")
+        alert.informativeText = L10n.string("The .md file will be moved to the Trash. This cannot be undone.")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.string("Delete"))
+        alert.addButton(withTitle: L10n.string("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         WindowManager.shared?.deleteNote(id: noteID)
         window?.orderOut(nil)

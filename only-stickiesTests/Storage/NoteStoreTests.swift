@@ -61,7 +61,8 @@ final class NoteStoreTests: XCTestCase {
 
         XCTAssertEqual(stats.noteCount, 1)
         XCTAssertGreaterThan(stats.byteCount, 0)
-        XCTAssertTrue(stats.summary.contains("1 sticky"))
+        // 摘要是本地化的，不能按英文硬找 —— 只确认它带上了便签数。
+        XCTAssertTrue(stats.summary.contains("1"))
     }
 
     func testSaveAndLoadRoundTrip() throws {

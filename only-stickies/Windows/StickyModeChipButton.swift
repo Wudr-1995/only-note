@@ -86,7 +86,7 @@ final class StickyModeChipButton: StickyPressableButton {
         letterView.isHidden = true
         addSubview(letterView)
 
-        setAccessibilityLabel("Vim editing")
+        setAccessibilityLabel(L10n.string("Vim editing"))
         applyChrome()
         applyState(animated: false)
     }
@@ -107,7 +107,7 @@ final class StickyModeChipButton: StickyPressableButton {
             imagePosition = .noImage
             attributedTitle = NSAttributedString(string: "")
             contentTintColor = Self.readableForeground(on: Self.accent)
-            toolTip = "Vim editing — \(mode.chipLetter). Click to turn off."
+            toolTip = L10n.string("Vim editing — %@. Click to turn off.", mode.chipLetter)
             setAccessibilityValue(mode.chipLetter)
         } else {
             attributedTitle = NSAttributedString(string: "")
@@ -115,7 +115,7 @@ final class StickyModeChipButton: StickyPressableButton {
             image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Vim editing")
             imagePosition = .imageOnly
             contentTintColor = .secondaryLabelColor
-            toolTip = "Toggle Vim editing (i: insert, Esc: normal)"
+            toolTip = L10n.string("Toggle Vim editing (i: insert, Esc: normal)")
             setAccessibilityValue("Off")
         }
     }

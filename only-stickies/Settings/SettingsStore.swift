@@ -148,8 +148,9 @@ final class SettingsStore {
             if let recovered = recoverStorageLocation() {
                 return recovered
             }
-            lastStorageError = "打不开你设置的存储位置：\(error.localizedDescription)"
+            lastStorageError = L10n.string("Cannot open the storage location you chose: %@", error.localizedDescription)
             NSLog("Failed to resolve storage bookmark: \(error)")
+            Diagnostics.log("storage bookmark unresolved: \(error)")
             return nil
         }
     }

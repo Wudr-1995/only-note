@@ -1,0 +1,122 @@
+/* 主菜单 */
+"Settings…" = "设置…";
+"Quit only-stickies" = "退出 only-stickies";
+"File" = "文件";
+"New Sticky" = "新建便签";
+"Close Sticky" = "关闭便签";
+"Open Sticky…" = "打开便签…";
+"Show Sticky" = "显示便签";
+"Edit" = "编辑";
+"Undo" = "撤销";
+"Redo" = "重做";
+"Cut" = "剪切";
+"Copy" = "拷贝";
+"Paste" = "粘贴";
+"Select All" = "全选";
+
+/* 便签右键菜单 / 工具栏 */
+"Color" = "颜色";
+"Pin on Top" = "置顶";
+"Reveal in Finder" = "在访达中显示";
+"Delete" = "删除";
+"Close" = "关闭";
+"Minimize" = "最小化";
+"Font" = "字体";
+"More" = "更多";
+"No Stickies" = "没有便签";
+"Unable to Load Stickies" = "无法读取便签";
+"Search stickies" = "搜索便签";
+
+/* 纸色 */
+"Yellow" = "黄";
+"Blue" = "蓝";
+"Pink" = "粉";
+"Green" = "绿";
+"Purple" = "紫";
+"Orange" = "橙";
+"Gray" = "灰";
+
+/* 字体 */
+"Sans" = "无衬线";
+"Serif" = "衬线";
+"Handwriting" = "手写";
+"Mono" = "等宽";
+"Rounded" = "圆体";
+
+/* VIM 芯片 */
+"Vim editing" = "Vim 编辑";
+"Vim editing — %@. Click to turn off." = "Vim 编辑中 — %@。点一下关掉。";
+"Toggle Vim editing (i: insert, Esc: normal)" = "开关 Vim 编辑（i 插入，Esc 常规）";
+
+/* 设置页 */
+"General" = "通用";
+"Appearance" = "外观";
+"Storage" = "存储";
+"Change…" = "更改…";
+"Export Backup…" = "导出备份…";
+"Use Default" = "用默认位置";
+"Shortcuts" = "快捷键";
+"New sticky" = "新建便签";
+"Next / previous sticky" = "下一张 / 上一张便签";
+"Source mode" = "源码模式";
+"Increase / decrease font size" = "放大 / 缩小字号";
+"Aa" = "Aa";
+"New stickies look like this." = "新便签长这样。";
+"New sticky preview" = "新便签预览";
+"Default Sticky Color" = "默认纸色";
+"New stickies start in this colour. Existing stickies keep theirs." = "新便签用这个颜色。已有的便签保持自己的颜色。";
+"Default Font Size" = "默认字号";
+"New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-." = "新便签从这个字号开始。用 ⌘+ / ⌘- 改过之后，每张便签就记住自己的字号。";
+"OK" = "好";
+"Cancel" = "取消";
+"Move Existing Stickies" = "移动现有便签";
+"Use This Folder Only" = "只用这个文件夹";
+"Storage location changed" = "存储位置已更改";
+"Your stickies are not moved or deleted. only-stickies is now reading from the new folder." = "你的便签没有被移动或删除。only-stickies 现在从新文件夹读取。";
+"Change storage location?" = "要更改存储位置吗？";
+"Move existing stickies to %@, or switch to this folder without moving current data." = "把现有便签移动到 %@，还是只切换到这个文件夹、不动现在的数据？";
+"Storage moved" = "存储已迁移";
+"Your stickies were copied to the new location and are now open from there. The old folder was left in place." = "你的便签已复制到新位置，现在从那里打开。旧文件夹保留原样。";
+"Unable to move storage" = "无法迁移存储";
+"Your current storage location was not changed. Choose an empty folder or use this folder without moving existing stickies." = "当前存储位置没有改变。请选一个空文件夹，或者选择「只用这个文件夹」而不移动现有便签。";
+"Backup exported" = "备份已导出";
+"Unable to export backup" = "无法导出备份";
+"Export" = "导出";
+"Choose a folder. A single .zip with all your stickies will be saved there." = "选一个文件夹。包含全部便签的 .zip 会存在那里。";
+
+/* 欢迎页 */
+"Welcome to only-stickies" = "欢迎使用 only-stickies";
+"Your notes are plain .md files — open them anywhere." = "你的笔记就是纯 .md 文件 —— 随便用什么都能打开。";
+"Use Default Location" = "用默认位置";
+"Create My First Sticky" = "建我的第一张便签";
+"No folder selected" = "还没选文件夹";
+"Choose…" = "选择…";
+
+/* 存储位置 */
+"Default Location" = "默认位置";
+"iCloud Drive" = "iCloud 云盘";
+"1 sticky · %@ on disk" = "1 张便签 · 占用 %@";
+"%d stickies · %@ on disk" = "%d 张便签 · 占用 %@";
+
+/* 日志与崩溃 */
+"Open Logs" = "打开日志";
+"Show the log file, useful when reporting a problem" = "查看日志文件，报告问题时用得上";
+"only-stickies crashed last time" = "only-stickies 上次崩了";
+"The crash log has been saved. You can open it and attach it when reporting the problem — it helps a lot." = "崩溃日志已经存下来了。打开它、报问题时一起发过去，能帮上很大的忙。";
+/* 提示与错误 */
+"The note index could not be read" = "便签索引读不出来";
+"db.json is empty. Starting with an empty library." = "db.json 是空的，已经按空库重新开始。";
+"db.json could not be parsed. A backup was saved as %@." = "db.json 解析失败，已经备份成 %@。";
+"The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty." = "便签正文（notes/ 里的 .md 文件）没有动，只是索引读不了，所以现在显示的是一张空列表。";
+"Cannot open the storage location you chose" = "打不开你设置的存储位置";
+"Cannot open the storage location you chose: %@" = "打不开你设置的存储位置：%@";
+"Your stickies are not lost — this app just cannot get into that folder right now. Pick the storage folder again in Settings and it will work." = "你的便签没有丢 —— 只是这个 App 暂时进不去那个文件夹了。在设置里重新选一次存储文件夹就行。";
+"Could not create the sticky" = "创建便签失败";
+"The storage location may be temporarily unavailable (iCloud Drive disconnected, permission expired, and so on). Try again in a moment, or check the storage location in Settings." = "存储位置可能暂时不可用（iCloud Drive 断连、权限失效之类）。稍后再试一次，或者到设置里检查一下存储位置。";
+"This sticky changed in two places" = "这张便签在两个地方都变了";
+"The open sticky and the file on disk both changed. Choose which version to keep." = "打开着的便签和磁盘上的文件都改过。选一个要保留的版本。";
+"Keep Mine" = "用我打开的";
+"Use Disk Version" = "用磁盘上的";
+"Save Copy" = "另存一份";
+"Delete this sticky?" = "删除这张便签？";
+"The .md file will be moved to the Trash. This cannot be undone." = ".md 文件会被移到废纸篓。这个操作不能撤销。";
