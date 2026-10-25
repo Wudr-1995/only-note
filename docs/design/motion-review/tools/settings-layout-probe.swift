@@ -51,7 +51,8 @@ private func capture(_ hosting: NSView, dark: Bool) -> Data? {
 
 /// 渲染一个 SwiftUI view 并落盘。
 func snapshot<V: View>(_ name: String, _ view: V, size: NSSize, dark: Bool = false) {
-    let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+    let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+        .environmentObject(LanguageModel.shared))
     hosting.frame = NSRect(origin: .zero, size: size)
     hosting.layoutSubtreeIfNeeded()
 
@@ -81,7 +82,8 @@ func snapshot<V: View>(_ name: String, _ view: V, size: NSSize, dark: Bool = fal
 
 /// 量内容顶端离视口顶端多远 —— 用来证明「顶对齐」这件事。
 func topGap<V: View>(_ view: V, size: NSSize) -> CGFloat {
-    let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+    let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+        .environmentObject(LanguageModel.shared))
     hosting.frame = NSRect(origin: .zero, size: size)
     hosting.layoutSubtreeIfNeeded()
     let window = NSWindow(contentRect: hosting.frame,
@@ -121,6 +123,17 @@ snapshot("general-new", SettingsView(initialTab: .general), size: size)
 snapshot("appearance-new", SettingsView(initialTab: .appearance), size: size)
 snapshot("general-dark", SettingsView(initialTab: .general), size: size, dark: true)
 snapshot("appearance-dark", SettingsView(initialTab: .appearance), size: size, dark: true)
+
+// 中文版：把 Resources/*.lproj 放到探针二进制旁边，
+// 切一下语言就能渲染中文（用户看到的就是中文界面）。
+if FileManager.default.fileExists(
+    atPath: Bundle.main.path(forResource: "zh-Hans", ofType: "lproj") ?? ""
+) {
+    LanguageModel.shared.set(.zhHans)
+    snapshot("general-zh", SettingsView(initialTab: .general), size: size)
+    snapshot("appearance-zh", SettingsView(initialTab: .appearance), size: size)
+    LanguageModel.shared.set(.system)
+}
 
 say(String(format: "General 内容顶端 %.1f pt", topGap(SettingsView(initialTab: .general), size: size)))
 say(String(format: "Appearance 内容顶端 %.1f pt", topGap(SettingsView(initialTab: .appearance), size: size)))

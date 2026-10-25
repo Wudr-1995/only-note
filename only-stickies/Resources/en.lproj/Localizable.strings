@@ -101,6 +101,8 @@
 /* 语言 */
 "Language" = "Language";
 "System Language" = "System Language";
+/* 语言 */
+"Interface Language" = "Interface Language";
 /* 日志与崩溃 */
 "Open Logs" = "Open Logs";
 "Show the log file, useful when reporting a problem" = "Show the log file, useful when reporting a problem";

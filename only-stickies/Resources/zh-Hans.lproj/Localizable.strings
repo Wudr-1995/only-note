@@ -101,6 +101,8 @@
 /* 语言 */
 "Language" = "语言";
 "System Language" = "跟随系统";
+/* 语言 */
+"Interface Language" = "界面语言";
 /* 日志与崩溃 */
 "Open Logs" = "打开日志";
 "Show the log file, useful when reporting a problem" = "查看日志文件，报告问题时用得上";

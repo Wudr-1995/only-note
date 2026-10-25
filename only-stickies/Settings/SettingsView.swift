@@ -48,7 +48,7 @@ struct SettingsView: View {
             appearanceTab.tabItem { Label(L10n.string("Appearance"), systemImage: "paintbrush") }
                 .tag(SettingsTab.appearance)
         }
-        .frame(width: 560, height: 380)
+        .frame(width: 560, height: 460)
         .environment(\.locale, language.locale ?? .current)
         .onAppear { refreshStorageState() }
     }
@@ -58,11 +58,14 @@ struct SettingsView: View {
     private var generalTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             storageSection
-                .padding(.bottom, 20)
-            Divider().padding(.bottom, 18)
+                .padding(.bottom, 18)
+            Divider().padding(.bottom, 16)
             shortcutsSection
-                .padding(.bottom, 20)
-            Divider().padding(.bottom, 18)
+                .padding(.bottom, 18)
+            Divider().padding(.bottom, 16)
+            languageSection
+                .padding(.bottom, 18)
+            Divider().padding(.bottom, 14)
             aboutSection
             Spacer(minLength: 0)
         }
@@ -73,9 +76,17 @@ struct SettingsView: View {
 
     private var storageSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: L10n.string("Storage")).font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: L10n.string("Storage")).font(.headline)
+                Spacer()
+                // 规模归到标题行 —— 它是这块的附属信息，不该跟路径挤在一起。
+                Text(stats.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             storageLocation
             storageButtons
+            resetStorageLink
         }
     }
 
@@ -91,16 +102,15 @@ struct SettingsView: View {
                 Text(StorageLocation.displayName(for: storageURL, isDefault: usesDefaultStorage))
                     .font(.body.weight(.medium))
             }
+            // 路径是次要信息 —— 等宽字体顶满一整行会把视觉重心抢走。
+            // 只留尾部（文件夹名），完整路径仍然可以选中复制（tooltip 里也有）。
             Text(storageURL.path)
                 .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.head)
                 .textSelection(.enabled)
                 .help(storageURL.path)
-            Text(stats.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if let storageError {
                 // 打不开存储位置要说出来 —— 静默换库的话，用户看到的是
                 // "便签全没了"，却不知道是被换到了另一个目录。
@@ -112,35 +122,61 @@ struct SettingsView: View {
         }
     }
 
-    /// 按钮分层：主操作突出，只读操作次之，"回到默认"是弱化的重置动作。
+    /// 按钮分层：一个主操作 + 两个次级文字链接。
+    ///
+    /// 以前三个按钮权重一样，再加一个孤零零挂右边的「用默认位置」——
+    /// 一行四个动作，谁是主的一眼看不出来。
     private var storageButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             Button(L10n.string("Change…")) { pickStorageFolder() }
                 .buttonStyle(.borderedProminent)
             Button(L10n.string("Reveal in Finder")) { revealStorageFolder() }
-            Button(L10n.string("Export Backup…")) { exportBackup() }
-            Spacer(minLength: 12)
-            Button(L10n.string("Use Default")) { useDefaultStorageFolder() }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .disabled(usesDefaultStorage)
+            Button(L10n.string("Export Backup…")) { exportBackup() }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// 「用默认位置」单独一行、弱化。
+    ///
+    /// 它是个重置动作，很少用，而且放主操作旁边容易被误点。
+    @ViewBuilder
+    private var resetStorageLink: some View {
+        if !usesDefaultStorage {
+            Button(L10n.string("Use Default")) { useDefaultStorageFolder() }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var shortcutsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: L10n.string("Shortcuts")).font(.headline)
-            shortcutRow("New sticky", "⌘⇧N")
-            shortcutRow("Next / previous sticky", "⌘` / ⌘⇧`")
-            shortcutRow("Source mode", "⌘E")
-            shortcutRow("Increase / decrease font size", "⌘+ / ⌘-")
+            shortcutRow("New sticky", keys: ["⌘⇧N"])
+            shortcutRow("Next / previous sticky", keys: ["⌘`", "⌘⇧`"])
+            shortcutRow("Source mode", keys: ["⌘E"])
+            shortcutRow("Increase / decrease font size", keys: ["⌘+", "⌘−"])
         }
     }
 
-    /// 语言选择。
-    ///
-    /// 放在「关于」那一行里 —— 设置页高度是固定的（380pt），塞不下一个
-    /// 独立段落。
+    /// 语言：独立一节，标签 + 当前语言。
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: L10n.string("Language")).font(.headline)
+            HStack {
+                Text(verbatim: L10n.string("Interface Language"))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                languageMenu
+            }
+        }
+    }
+
+    /// 语言选择。标签显示**当前**语言，跟 macOS 的写法一致。
     private var languageMenu: some View {
         Menu {
             ForEach(LanguageModel.Option.allCases) { option in
@@ -155,31 +191,39 @@ struct SettingsView: View {
                 }
             }
         } label: {
-            Text(verbatim: L10n.string("Language"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(verbatim: language.option.title)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
     }
 
-    private func shortcutRow(_ title: String, _ keys: String) -> some View {
+    /// 一行快捷键。
+    ///
+    /// 描述是说明、键位才是重点 —— 以前描述是黑色大字、键位是灰色小字，
+    /// 权重反了。现在描述淡下去，键位做成键帽。
+    private func shortcutRow(_ title: String, keys: [String]) -> some View {
         HStack {
             Text(verbatim: L10n.string(title))
-            Spacer()
-            Text(keys)
-                .font(.system(.body, design: .monospaced))
                 .foregroundStyle(.secondary)
+            Spacer()
+            HStack(spacing: 4) {
+                ForEach(keys, id: \.self) { key in
+                    KeyCap(key: key)
+                }
+            }
         }
     }
 
+    /// 页脚：版本号 + 日志入口。
+    ///
+    /// 语言选择已经升格成独立一节 —— 之前它挤在这一行里，
+    /// 一个设置项和一个工具入口并排，性质不同却看着一样重。
     private var aboutSection: some View {
         HStack {
             Text(verbatim: "only-stickies \(appVersion)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            languageMenu
             Button(L10n.string("Open Logs")) { Diagnostics.revealLogs() }
                 .buttonStyle(.plain)
                 .font(.caption)
@@ -434,6 +478,28 @@ struct SettingsView: View {
     /// 固定值，不跟系统外观走：便签纸永远是浅色的，暗色外观下用系统
     /// label 色会变成白字压浅纸，看不清。
     static let paperInk = NSColor(srgbRed: 24 / 255, green: 22 / 255, blue: 18 / 255, alpha: 1)
+}
+
+/// 一个键帽。
+///
+/// 快捷键那一栏的重点是键位，不是描述 —— 键帽化之后一眼能扫到。
+private struct KeyCap: View {
+    let key: String
+
+    var body: some View {
+        Text(verbatim: key)
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.primary.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+    }
 }
 
 /// 颜色色块。
