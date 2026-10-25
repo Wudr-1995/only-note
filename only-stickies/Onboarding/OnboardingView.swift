@@ -11,6 +11,7 @@ import SwiftUI
 /// - 顺便教怎么建便签 —— 看完这一页，用户至少知道 ⌘⇧N 是干什么的。
 /// - 窗口一关就算 onboarding 完，不会反复弹。
 struct OnboardingView: View {
+    @EnvironmentObject private var language: LanguageModel
     @State private var selectedFolder: URL?
 
     /// 存储位置定了。`nil` = 用默认位置。
@@ -20,9 +21,9 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Welcome to only-stickies")
+            Text(verbatim: L10n.string("Welcome to only-stickies"))
                 .font(.title)
-            Text("Your notes are plain .md files — open them anywhere.")
+            Text(verbatim: L10n.string("Your notes are plain .md files — open them anywhere."))
                 .foregroundStyle(.secondary)
 
             storagePicker
@@ -34,12 +35,12 @@ struct OnboardingView: View {
             Spacer()
 
             HStack {
-                Button("Use Default Location") {
+                Button(L10n.string("Use Default Location")) {
                     onStorageLocationChosen(nil)
                     onFinish(false)
                 }
                 Spacer()
-                Button("Create My First Sticky") {
+                Button(L10n.string("Create My First Sticky")) {
                     onFinish(true)
                 }
                 .buttonStyle(.borderedProminent)
@@ -67,17 +68,17 @@ struct OnboardingView: View {
                         .truncationMode(.middle)
                 }
             } else {
-                Text("No folder selected")
+                Text(verbatim: L10n.string("No folder selected"))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Choose…") { pickFolder() }
+            Button(L10n.string("Choose…")) { pickFolder() }
         }
     }
 
     private var shortcutList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Shortcuts")
+            Text(verbatim: L10n.string("Shortcuts"))
                 .font(.headline)
             ForEach(Self.shortcutHints) { hint in
                 ShortcutRow(keys: hint.keys, action: hint.action)

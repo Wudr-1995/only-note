@@ -18,6 +18,8 @@ struct SettingsView: View {
     /// AppDelegate 注入；测试里默认什么都不做。
     var onStorageChanged: () -> Void = {}
 
+    @EnvironmentObject private var language: LanguageModel
+
     @AppStorage("defaultColor") private var defaultColorRaw: String = NoteColor.yellow.rawValue
     /// 新便签的初始字号。字号本身是 per-note 的，见 `Note.fontSize`。
     @AppStorage("defaultFontSize") private var newStickyFontSize: Double = NoteFontSize.defaultValue
@@ -41,12 +43,13 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            generalTab.tabItem { Label("General", systemImage: "gear") }
+            generalTab.tabItem { Label(L10n.string("General"), systemImage: "gear") }
                 .tag(SettingsTab.general)
-            appearanceTab.tabItem { Label("Appearance", systemImage: "paintbrush") }
+            appearanceTab.tabItem { Label(L10n.string("Appearance"), systemImage: "paintbrush") }
                 .tag(SettingsTab.appearance)
         }
         .frame(width: 560, height: 380)
+        .environment(\.locale, language.locale ?? .current)
         .onAppear { refreshStorageState() }
     }
 
@@ -70,7 +73,7 @@ struct SettingsView: View {
 
     private var storageSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Storage").font(.headline)
+            Text(verbatim: L10n.string("Storage")).font(.headline)
             storageLocation
             storageButtons
         }
@@ -112,12 +115,12 @@ struct SettingsView: View {
     /// 按钮分层：主操作突出，只读操作次之，"回到默认"是弱化的重置动作。
     private var storageButtons: some View {
         HStack(spacing: 8) {
-            Button("Change…") { pickStorageFolder() }
+            Button(L10n.string("Change…")) { pickStorageFolder() }
                 .buttonStyle(.borderedProminent)
-            Button("Reveal in Finder") { revealStorageFolder() }
-            Button("Export Backup…") { exportBackup() }
+            Button(L10n.string("Reveal in Finder")) { revealStorageFolder() }
+            Button(L10n.string("Export Backup…")) { exportBackup() }
             Spacer(minLength: 12)
-            Button("Use Default") { useDefaultStorageFolder() }
+            Button(L10n.string("Use Default")) { useDefaultStorageFolder() }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .disabled(usesDefaultStorage)
@@ -126,7 +129,7 @@ struct SettingsView: View {
 
     private var shortcutsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Shortcuts").font(.headline)
+            Text(verbatim: L10n.string("Shortcuts")).font(.headline)
             shortcutRow("New sticky", "⌘⇧N")
             shortcutRow("Next / previous sticky", "⌘` / ⌘⇧`")
             shortcutRow("Source mode", "⌘E")
@@ -134,9 +137,35 @@ struct SettingsView: View {
         }
     }
 
+    /// 语言选择。
+    ///
+    /// 放在「关于」那一行里 —— 设置页高度是固定的（380pt），塞不下一个
+    /// 独立段落。
+    private var languageMenu: some View {
+        Menu {
+            ForEach(LanguageModel.Option.allCases) { option in
+                Button {
+                    language.set(option)
+                } label: {
+                    if language.option == option {
+                        Label(option.title, systemImage: "checkmark")
+                    } else {
+                        Text(verbatim: option.title)
+                    }
+                }
+            }
+        } label: {
+            Text(verbatim: L10n.string("Language"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
     private func shortcutRow(_ title: String, _ keys: String) -> some View {
         HStack {
-            Text(title)
+            Text(verbatim: L10n.string(title))
             Spacer()
             Text(keys)
                 .font(.system(.body, design: .monospaced))
@@ -150,7 +179,8 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("Open Logs") { Diagnostics.revealLogs() }
+            languageMenu
+            Button(L10n.string("Open Logs")) { Diagnostics.revealLogs() }
                 .buttonStyle(.plain)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -187,10 +217,10 @@ struct SettingsView: View {
         let color = NoteColor(rawValue: defaultColorRaw) ?? .yellow
         return VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 2) {
-                Text("Aa")
+                Text(verbatim: L10n.string("Aa"))
                     .font(.system(size: newStickyFontSize))
                     .foregroundStyle(Color(nsColor: SettingsView.paperInk))
-                Text("Aa")
+                Text(verbatim: L10n.string("Aa"))
                     .font(.system(size: max(newStickyFontSize * 0.62, 9)))
                     .foregroundStyle(Color(nsColor: SettingsView.paperInk).opacity(0.55))
             }
@@ -204,16 +234,16 @@ struct SettingsView: View {
                     .strokeBorder(Color(nsColor: SettingsView.paperInk).opacity(0.12), lineWidth: 1)
             )
 
-            Text("New stickies look like this.")
+            Text(verbatim: L10n.string("New stickies look like this."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .accessibilityLabel("New sticky preview")
+        .accessibilityLabel(L10n.string("New sticky preview"))
     }
 
     private var colorSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Default Sticky Color").font(.headline)
+            Text(verbatim: L10n.string("Default Sticky Color")).font(.headline)
             HStack(spacing: 10) {
                 ForEach(NoteColor.allCases, id: \.rawValue) { color in
                     ColorSwatch(
@@ -224,7 +254,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            Text("New stickies start in this colour. Existing stickies keep theirs.")
+            Text(verbatim: L10n.string("New stickies start in this colour. Existing stickies keep theirs."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -232,7 +262,7 @@ struct SettingsView: View {
 
     private var fontSizeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Default Font Size").font(.headline)
+            Text(verbatim: L10n.string("Default Font Size")).font(.headline)
             HStack(spacing: 12) {
                 // 连续滑块（不给 step）—— macOS 上带 step 的滑块会在轨道下面
                 // 画一排刻度点，10...20 就是 11 个点，太脏。取整在绑定里做。
@@ -248,7 +278,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 38, alignment: .trailing)
             }
-            Text("New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-.")
+            Text(verbatim: L10n.string("New stickies start at this size. Each sticky keeps its own size once you change it with ⌘+ or ⌘-."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

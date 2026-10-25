@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // 先装诊断日志 —— 后面任何一步出错都希望留下记录。
         Diagnostics.install()
 
+        // 语言要在建菜单之前定下来 —— 菜单标题是建的时候定死的。
+        LanguageModel.shared.set(LanguageModel.shared.option)
+
         // Build window manager
         let store: NoteStore
         if Self.isRunningUnderTests {
@@ -56,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         warnAboutUnreachableStorage()
 
         NSApp.mainMenu = Self.buildMainMenu(windowManager: wm, appDelegate: self)
+        observeLanguageChanges()
 
         wm.restoreAllNotes()
 
@@ -120,7 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 weakWindow?.close()
             }
         )
-        win.contentView = NSHostingView(rootView: content)
+        win.contentView = NSHostingView(rootView: content
+            .environmentObject(LanguageModel.shared))
         win.center()
         win.makeKeyAndOrderFront(nil)
         onboardingWindow = win
@@ -173,6 +178,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Diagnostics.revealLogs()
         }
         Diagnostics.clearCrashReport()
+    }
+
+    /// App 内语言变了 → 重建主菜单。
+    ///
+    /// 菜单标题是建菜单的时候定死的，不重建的话切了语言菜单还是旧的。
+    /// 顺便把便签的 tooltip / 右键菜单也刷一遍（那是 AppKit 的部分，
+    /// 收不到 SwiftUI 的 `@Published`）。
+    private func observeLanguageChanges() {
+        // 用 selector 而不是 block —— block 是 Sendable 的，
+        // 闭包里碰主线程隔离的属性会告警。
+        // 通知是在主线程发的（`LanguageModel.set` 是 @MainActor）。
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(languageDidChange),
+            name: .appLanguageDidChange,
+            object: nil
+        )
+    }
+
+    @objc private func languageDidChange() {
+        guard let wm = windowManager else { return }
+        NSApp.mainMenu = Self.buildMainMenu(windowManager: wm, appDelegate: self)
+        wm.refreshLocalizedStrings()
     }
 
     /// db.json 读不出来时提醒用户。
@@ -358,7 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "Settings"
         window.contentView = NSHostingView(rootView: SettingsView { [weak self] in
             self?.reloadStorage()
-        })
+        }
+        .environmentObject(LanguageModel.shared))
         window.delegate = self
         window.center()
         window.makeKeyAndOrderFront(nil)

@@ -86,9 +86,16 @@
   - 实在打不开（路径也没了）要说出来：启动时弹提醒，设置页显示橙色警告。
     **不要静默换库。**
 - **用户可见的字符串一律走本地化表**（`only-stickies/Resources/*.lproj/Localizable.strings`）。
-  键用英文原文。SwiftUI 的 `Text("…")` 自动查表；AppKit 的
-  `NSMenuItem(title:)` / `alert.messageText` / `toolTip` 要显式 `L10n.string("…")`。
+  键用英文原文。**SwiftUI 那边也必须用 `Text(verbatim: L10n.string("…"))`**
+  —— `Text("…")` 走的是 `Bundle.main`，运行时切不了语言
+  （新版 SDK 的 `LocalizedStringKey` 连 bundle 参数都没有了）。
   `LocalizationTests` 会扫源码，**新加的字符串忘了翻译就会红**。
+- **App 内可以切语言**（`LanguageModel`）：跟随系统 / 简体中文 / English。
+  - SwiftUI：根视图注入 `environmentObject(LanguageModel.shared)`，
+    字符串自己解析（`L10n.string`），视图靠 `@Published` 重画。
+  - AppKit：`L10n.bundle` 换成对应 .lproj 的 bundle；
+    **主菜单要重建**（标题是建菜单时定死的），便签的 tooltip / 右键菜单
+    靠 `.appLanguageDidChange` 通知刷新。
 - **格式化字符串的参数顺序必须跟占位符严格对上**。
   `%@` 拿到一个 Int 的话，CoreFoundation 会去对那个 Int 调 NSString 的方法 ——
   **直接 SIGSEGV**。

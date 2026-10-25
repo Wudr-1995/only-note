@@ -98,6 +98,9 @@
 "1 sticky · %@ on disk" = "1 sticky · %@ on disk";
 "%d stickies · %@ on disk" = "%d stickies · %@ on disk";
 
+/* 语言 */
+"Language" = "Language";
+"System Language" = "System Language";
 /* 日志与崩溃 */
 "Open Logs" = "Open Logs";
 "Show the log file, useful when reporting a problem" = "Show the log file, useful when reporting a problem";

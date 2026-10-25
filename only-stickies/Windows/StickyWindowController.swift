@@ -396,6 +396,27 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         updateToolbarState()
     }
 
+    /// App 内语言变了 → 重刷 tooltip 和右键菜单。
+    ///
+    /// 这些是 AppKit 的部分，收不到 SwiftUI 的 `@Published`。
+    func refreshLocalizedStrings() {
+        closeButton?.toolTip = L10n.string("Close")
+        closeButton?.setAccessibilityLabel(L10n.string("Close"))
+        minimizeButton?.toolTip = L10n.string("Minimize")
+        minimizeButton?.setAccessibilityLabel(L10n.string("Minimize"))
+        pinButton?.toolTip = L10n.string("Pin on Top")
+        pinButton?.setAccessibilityLabel(L10n.string("Pin on Top"))
+        colorButton?.toolTip = L10n.string("Color")
+        colorButton?.setAccessibilityLabel(L10n.string("Color"))
+        fontButton?.toolTip = L10n.string("Font")
+        fontButton?.setAccessibilityLabel(L10n.string("Font"))
+        moreButton?.toolTip = L10n.string("More")
+        moreButton?.setAccessibilityLabel(L10n.string("More"))
+        modeChipButton?.applyChrome()
+        if let window { StickyContextMenu.install(on: window, controller: self) }
+        updateToolbarState()
+    }
+
     // MARK: - Toolbar
 
     func toggleVim() {

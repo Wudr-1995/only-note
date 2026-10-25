@@ -358,6 +358,13 @@ final class WindowManager: NSObject, NSMenuDelegate {
     private static let externalRefreshDelay: TimeInterval = 0.25
     private var isExternalRefreshScheduled = false
 
+    /// App 内语言变了 → 让每张便签重刷 tooltip 和右键菜单。
+    func refreshLocalizedStrings() {
+        for controller in controllers.values {
+            controller.refreshLocalizedStrings()
+        }
+    }
+
     /// 把所有开着便签里还没落盘的内容写下去。
     ///
     /// App 退出前要走一趟 —— 不然最后几个字只存在于内存里。

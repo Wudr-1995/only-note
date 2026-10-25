@@ -101,7 +101,9 @@ final class StickyModeChipButton: StickyPressableButton {
     // MARK: - Appearance
 
     /// The chip's chrome: which glyph, which tint, tooltip and accessibility.
-    private func applyChrome() {
+    ///
+    /// 语言切换时要重刷 —— tooltip 是建的时候定死的。
+    func applyChrome() {
         if let mode = vimMode {
             image = nil
             imagePosition = .noImage
@@ -112,7 +114,7 @@ final class StickyModeChipButton: StickyPressableButton {
         } else {
             attributedTitle = NSAttributedString(string: "")
             title = ""
-            image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Vim editing")
+            image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: L10n.string("Vim editing"))
             imagePosition = .imageOnly
             contentTintColor = .secondaryLabelColor
             toolTip = L10n.string("Toggle Vim editing (i: insert, Esc: normal)")

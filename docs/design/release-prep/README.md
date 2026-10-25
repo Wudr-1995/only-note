@@ -17,12 +17,26 @@ only-stickies/Resources/zh-Hans.lproj/Localizable.strings
 ```
 
 - **SwiftUI** 的 `Text("…")` / `Button("…")` 用的是 `LocalizedStringKey`，
-  **自动**查表 —— 那些地方一行代码都不用改。
+  但它查的是 `Bundle.main` —— **运行时切不了语言**
+  （新版 SDK 的 `LocalizedStringKey` 连 bundle 参数都没有了）。
+  所以 SwiftUI 那边一律用 `Text(verbatim: L10n.string("…"))`，自己解析。
 - **AppKit** 的 `NSMenuItem(title:)`、`alert.messageText`、`toolTip`
   这些是普通 String，得显式 `L10n.string("…")`（`only-stickies/Settings/L10n.swift`）。
 - 查不到就回落到英文原文（`NSLocalizedString` 的 `value:` 参数），不会显示成空的。
 
 100 个键，en / zh-Hans 完全一致，无空值。
+
+### App 内可以切语言
+
+`only-stickies/Settings/LanguageModel.swift`：**跟随系统 / 简体中文 / English**
+（设置页「关于」那一行里）。
+
+- SwiftUI：根视图注入 `environmentObject(LanguageModel.shared)`，
+  视图靠 `@Published` 重画。
+- AppKit：`L10n.bundle` 换成对应 .lproj 的 bundle；
+  **主菜单要重建**（标题是建菜单时定死的），便签的 tooltip / 右键菜单
+  靠 `.appLanguageDidChange` 通知刷新。
+- 选择存在 `UserDefaults` 的 `appLanguage`（"system" / "zh-Hans" / "en"）。
 
 ### 守卫测试
 
@@ -35,6 +49,10 @@ only-stickies/Resources/zh-Hans.lproj/Localizable.strings
    以后新加一个字符串忘了翻译，这条测试会红。
 4. 格式化字符串不崩（见下）
 5. 中文值不能跟英文一样（专有名词除外）
+
+`only-stickiesTests/Settings/LanguageModelTests.swift`（10 条）：
+切换语言 → bundle 和字符串都变了、切回来、重启后还在、选了同一个语言不发通知、
+**主菜单跟着语言走**。
 
 ### 踩到的坑
 
@@ -52,6 +70,13 @@ __CFSTRING_IS_CALLING_OUT_TO_AN_OBJECT_FORMAT_ARGUMENT_WITH_CONTEXT__
 
 **信号处理函数里不能分配内存。** 崩溃标记的内容原本是字符串插值拼的 ——
 再崩一次，标记就写不下来了。改成 `StaticString`（字节在静态内存里）。
+
+**外部改 App 的 UserDefaults，App 读不到。** 非沙盒 App 的
+`UserDefaults.standard` 直接读磁盘 plist，而 `defaults write` 走 cfprefsd
+（先写内存、异步刷盘）；App 退出时还会用自己的视图把 plist 覆写回去。
+所以「用 `defaults write` 注入语言再启动」这种测法**不可靠** ——
+App 自己写自己读是好的（`storagePathBookmark` 就是这么活下来的），
+外部写不行。
 
 ---
 
@@ -131,7 +156,18 @@ __CFSTRING_IS_CALLING_OUT_TO_AN_OBJECT_FORMAT_ARGUMENT_WITH_CONTEXT__
 
 | | |
 |---|---|
-| Swift 单测 | **196 / 0**（Debug 与 Release 都跑过），比上轮 +10 |
+| Swift 单测 | **206 / 0**（Debug 与 Release 都跑过），比上轮 +10 |
 | JS 单测 | 127 / 0（这轮没动 JS） |
 | 中文确实生效 | 测试里读到的菜单标题是「剪切」「关闭」「置顶」「颜色」「字体」「更多」 |
+| App 内切语言 | 单测覆盖：切语言 → bundle 和字符串都变、主菜单跟着变、重启后还在 |
 | 本地化守卫 | en / zh-Hans 各 100 键，键集完全一致，代码里用到的键全部有翻译 |
+
+### 没验证到的
+
+**点击切换器的整条链路没在实机上点过** —— 用 AppleScript 驱动时，App 弹了一个
+系统对话框（TCC：DerivedData 里的构建拿不到 iCloud Drive 的安全作用域），
+AX 自动化过不去。
+
+已验证的是两端：`LanguageModel.set()` → bundle / 字符串变了（单测），
+以及主菜单跟着语言走（单测）。中间那段 SwiftUI 的 `@EnvironmentObject` 重画
+走的是标准机制，但**没有实机截图**。
