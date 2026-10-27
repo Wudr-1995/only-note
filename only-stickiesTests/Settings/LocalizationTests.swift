@@ -97,8 +97,6 @@ final class LocalizationTests: XCTestCase {
     }
 
     /// 扫源码里用到的本地化键。
-
-    /// 扫源码里用到的本地化键。
     private func keysUsedInSource() throws -> [String: Set<String>] {
         let swiftDir = sourceRoot.appendingPathComponent("only-stickies")
         let patternStrings = [
@@ -115,16 +113,8 @@ final class LocalizationTests: XCTestCase {
         }
 
         var used: [String: Set<String>] = [:]
-        let enumerator = FileManager.default.enumerator(
-            at: swiftDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )
-        var files: [URL] = []
-        while let url = enumerator?.nextObject() as? URL {
-            if url.pathExtension == "swift" { files.append(url) }
-        }
-        XCTAssertFalse(files.isEmpty, "找不到源码目录：\(swiftDir.path)")
+        let files = try swiftSourceFiles(in: swiftDir)
+        XCTAssertFalse(files.isEmpty, "找不到源码文件：\(swiftDir.path)")
 
         for file in files {
             let contents = try String(contentsOf: file, encoding: .utf8)
@@ -145,5 +135,50 @@ final class LocalizationTests: XCTestCase {
             }
         }
         return used
+    }
+
+    /// 源码文件清单。
+    ///
+    /// **运行时既不要遍历目录，也不要去列 `~/Documents`。** 源码在用户的
+    /// `~/Documents` 下面，那是 iCloud 云盘管的目录：列它要走 FileProvider
+    /// 守护进程来回一趟（实测 2.3 秒），云盘正忙的时候能卡好几分钟 ——
+    /// 整个测试就挂在那儿，看起来像代码有问题。
+    ///
+    /// 构建时（`Copy sources for the localization check`）会把源码拷一份到
+    /// DerivedData 里、并写好文件清单。测试只**读文件**，不列目录 ——
+    /// 单个文件的读取是快的，目录遍历不是。
+    ///
+    /// 拷贝不在就直接失败，不退回目录遍历：宁可这条测试红，
+    /// 也不能让它把整个测试进程挂死。
+    private func swiftSourceFiles(in directory: URL) throws -> [URL] {
+        if let copied = copiedSourceFiles(), !copied.isEmpty { return copied }
+        XCTFail("""
+            找不到构建时拷过来的源码副本（LocalizationScan）。
+            检查 only-stickiesTests target 的 "Copy sources for the localization check" \
+            构建阶段还在不在 —— 没有它这条测试没法扫源码。
+            """)
+        return []
+    }
+
+    /// 构建时拷过来的那一份源码。
+    private func copiedSourceFiles() -> [URL]? {
+        // 锚点用宿主 App 的位置（Products/Debug/only-stickies.app 的上一级）——
+        // 测试 bundle 自己落在哪儿不一定好猜。
+        var roots: [URL] = []
+        roots.append(Bundle.main.bundleURL.deletingLastPathComponent()
+            .appendingPathComponent("LocalizationScan"))
+        roots.append(Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+            .appendingPathComponent("LocalizationScan"))
+        for root in roots {
+            let list = root.appendingPathComponent("files.txt")
+            guard let contents = try? String(contentsOf: list, encoding: .utf8) else { continue }
+            let files = contents
+                .split(separator: "\n")
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasSuffix(".swift") }
+                .map { root.appendingPathComponent($0) }
+            if !files.isEmpty { return files }
+        }
+        return nil
     }
 }

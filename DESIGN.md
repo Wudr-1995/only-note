@@ -193,6 +193,14 @@ macOS 系统选中区对页面的对比度也只有 1.2:1 一档。3:1 的非文
   焦点由光标和工具栏表达，和 macOS 便笺一致。（用户确认 2026-10-22）
 - 不要让光标形态承担模式：NORMAL 与 VISUAL 的光标是同一个墨块，模式由芯片承担，
   VISUAL 靠蓝色选中带区分。（Agent 推断）
+- 不要在 `~/Documents` 下面直接启动 esbuild 的服务进程：那个目录带
+  `com.apple.macl`（App Management 保护），服务进程会挂死 —— bundle 写得出来，
+  但进程不退出，`xcodebuild` 就一直等着。搬到临时目录就正常（33ms vs 无限期）。
+  构建设置页的 CodeMirror bundle 时已经这么做了。（2026-10-27 实测）
+- 不要在测试里用 `FileManager.enumerator` 遍历目录：源码目录带
+  `com.apple.macl`（App Management 保护），一次遍历能卡好几分钟，
+  整个测试就挂死在那儿，看着像代码坏了。列文件用构建时拷好的清单，
+  读文件本身是快的。（2026-10-27 实测）
 
 ## 待迁移
 

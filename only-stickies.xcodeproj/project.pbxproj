@@ -400,6 +400,7 @@
 			buildConfigurationList = BA27FC495596B9E9DA9651DB /* Build configuration list for PBXNativeTarget "only-stickiesTests" */;
 			buildPhases = (
 				41F67C1BF440C786EEDB7096 /* Sources */,
+				93DBEDF3D6E0D2D47D97C7B1 /* Copy sources for the localization check */,
 			);
 			buildRules = (
 			);
@@ -506,7 +507,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ ! -d \"$SRCROOT/editor-build/node_modules\" ]; then\n  cd \"$SRCROOT/editor-build\" && npm install --no-audit --no-fund\nfi\ncd \"$SRCROOT/editor-build\" && npm run build\n";
+			shellScript = "set -euo pipefail\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nSRC=\"$SRCROOT/editor-build\"\nDEST=\"$SRCROOT/only-stickies/Editor/Resources\"\nif [ ! -d \"$SRC/node_modules\" ]; then\n  cd \"$SRC\" && npm install --no-audit --no-fund\nfi\n\n# **在项目外面构建。**\n#\n# 项目在 ~/Documents 下，那个目录带 com.apple.macl（App Management\n# 保护）。从那儿启动 esbuild 的服务进程会挂死：bundle 写得出来，\n# 但进程不退出，xcodebuild 就一直等着 —— 表现是「构建卡住不动」。\n# 搬到临时目录就正常（实测 33ms 完成 vs 无限期挂起）。\n#\n# node_modules 只拷一次，之后复用；源码每次同步（很小）。\nCACHE=\"${TMPDIR:-/tmp}/only-stickies-editor-build\"\nif [ ! -d \"$CACHE/node_modules\" ]; then\n  rm -rf \"$CACHE\"\n  mkdir -p \"$CACHE\"\n  (cd \"$SRC\" && tar cf - --exclude='node_modules/electron' .) | (cd \"$CACHE\" && tar xf -)\nfi\nrm -rf \"$CACHE/src\"\ncp -R \"$SRC/src\" \"$CACHE/src\"\ncp \"$SRC/esbuild.config.mjs\" \"$CACHE/\"\ncp \"$SRC/package.json\" \"$CACHE/\"\n\nmkdir -p \"$CACHE/out\" \"$DEST\"\ncd \"$CACHE\"\nEDITOR_OUTFILE=\"$CACHE/out/codemirror.bundle.js\" node esbuild.config.mjs\ncp \"$CACHE/out/codemirror.bundle.js\" \"$DEST/codemirror.bundle.js\"\ncp \"$CACHE/out/codemirror.bundle.js.map\" \"$DEST/codemirror.bundle.js.map\"\n";
+		};
+		93DBEDF3D6E0D2D47D97C7B1 /* Copy sources for the localization check */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy sources for the localization check";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nDEST=\"$BUILT_PRODUCTS_DIR/LocalizationScan\"\nrm -rf \"$DEST\"\nmkdir -p \"$DEST\"\ncd \"$SRCROOT/only-stickies\"\nfind . -name '*.swift' -type f | sort > \"$DEST/files.txt\"\nwhile read -r file; do\n  mkdir -p \"$DEST/$(dirname \"$file\")\"\n  cp \"$file\" \"$DEST/$file\"\ndone < \"$DEST/files.txt\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

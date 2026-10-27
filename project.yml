@@ -26,10 +26,36 @@ targets:
         script: |
           set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          if [ ! -d "$SRCROOT/editor-build/node_modules" ]; then
-            cd "$SRCROOT/editor-build" && npm install --no-audit --no-fund
+          SRC="$SRCROOT/editor-build"
+          DEST="$SRCROOT/only-stickies/Editor/Resources"
+          if [ ! -d "$SRC/node_modules" ]; then
+            cd "$SRC" && npm install --no-audit --no-fund
           fi
-          cd "$SRCROOT/editor-build" && npm run build
+
+          # **在项目外面构建。**
+          #
+          # 项目在 ~/Documents 下，那个目录带 com.apple.macl（App Management
+          # 保护）。从那儿启动 esbuild 的服务进程会挂死：bundle 写得出来，
+          # 但进程不退出，xcodebuild 就一直等着 —— 表现是「构建卡住不动」。
+          # 搬到临时目录就正常（实测 33ms 完成 vs 无限期挂起）。
+          #
+          # node_modules 只拷一次，之后复用；源码每次同步（很小）。
+          CACHE="${TMPDIR:-/tmp}/only-stickies-editor-build"
+          if [ ! -d "$CACHE/node_modules" ]; then
+            rm -rf "$CACHE"
+            mkdir -p "$CACHE"
+            (cd "$SRC" && tar cf - --exclude='node_modules/electron' .) | (cd "$CACHE" && tar xf -)
+          fi
+          rm -rf "$CACHE/src"
+          cp -R "$SRC/src" "$CACHE/src"
+          cp "$SRC/esbuild.config.mjs" "$CACHE/"
+          cp "$SRC/package.json" "$CACHE/"
+
+          mkdir -p "$CACHE/out" "$DEST"
+          cd "$CACHE"
+          EDITOR_OUTFILE="$CACHE/out/codemirror.bundle.js" node esbuild.config.mjs
+          cp "$CACHE/out/codemirror.bundle.js" "$DEST/codemirror.bundle.js"
+          cp "$CACHE/out/codemirror.bundle.js.map" "$DEST/codemirror.bundle.js.map"
         basedOnDependencyAnalysis: false
     info:
       path: only-stickies/Info.plist
@@ -66,6 +92,24 @@ targets:
       - only-stickiesTests
     dependencies:
       - target: only-stickies
+    postBuildScripts:
+      # 本地化守卫要扫源码里的字面量。**运行时别去遍历源码目录** ——
+      # 源码在 ~/Documents 下面，那是 iCloud 云盘管的目录，云盘忙的时候
+      # 一次目录遍历能卡好几分钟，整个测试就挂死在那儿。
+      # 构建的时候拷一份到 DerivedData 里，测试从那儿读。
+      - name: Copy sources for the localization check
+        script: |
+          set -euo pipefail
+          DEST="$BUILT_PRODUCTS_DIR/LocalizationScan"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cd "$SRCROOT/only-stickies"
+          find . -name '*.swift' -type f | sort > "$DEST/files.txt"
+          while read -r file; do
+            mkdir -p "$DEST/$(dirname "$file")"
+            cp "$file" "$DEST/$file"
+          done < "$DEST/files.txt"
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.onlystickiesTests
