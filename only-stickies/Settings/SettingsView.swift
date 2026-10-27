@@ -29,6 +29,8 @@ struct SettingsView: View {
     @State private var usesDefaultStorage: Bool
     @State private var storageError: String?
     @State private var stats = StorageStats(noteCount: 0, byteCount: 0)
+    @State private var cliStatus = CLIInstaller.Status(
+        installedPath: nil, isOnPath: false, hasBundledBinary: false)
 
     init(initialTab: SettingsTab = .general, onStorageChanged: @escaping () -> Void = {}) {
         self.onStorageChanged = onStorageChanged
@@ -48,9 +50,9 @@ struct SettingsView: View {
             appearanceTab.tabItem { Label(L10n.string("Appearance"), systemImage: "paintbrush") }
                 .tag(SettingsTab.appearance)
         }
-        .frame(width: 560, height: 460)
+        .frame(width: 560, height: 560)
         .environment(\.locale, language.locale ?? .current)
-        .onAppear { refreshStorageState() }
+        .onAppear { refreshStorageState(); refreshCLIStatus() }
     }
 
     // MARK: - General
@@ -64,6 +66,9 @@ struct SettingsView: View {
                 .padding(.bottom, 18)
             Divider().padding(.bottom, 16)
             languageSection
+                .padding(.bottom, 18)
+            Divider().padding(.bottom, 16)
+            cliSection
                 .padding(.bottom, 18)
             Divider().padding(.bottom, 14)
             aboutSection
@@ -195,6 +200,62 @@ struct SettingsView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+    }
+
+    /// 命令行工具：装 `onlystick`。
+    ///
+    /// 这是给 Agent 用的入口 —— 有了它，脚本和 agent 能直接读、改便签，
+    /// 不用模拟点击。没装之前状态行直说「未安装」，别让人猜。
+    private var cliSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: L10n.string("Command Line Tool")).font(.headline)
+                Spacer()
+                Text(verbatim: cliStatusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: L10n.string("onlystick lets an agent read, edit and control your stickies."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            cliButtons
+            if cliStatus.installedPath != nil && !cliStatus.isOnPath {
+                Label(
+                    L10n.string("That folder is not on your PATH. Add it to your shell profile to use onlystick directly."),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var cliButtons: some View {
+        HStack(spacing: 12) {
+            if cliStatus.installedPath == nil {
+                Button(L10n.string("Install to PATH")) { installCLI() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!cliStatus.hasBundledBinary)
+            } else {
+                Button(L10n.string("Reinstall")) { installCLI() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!cliStatus.hasBundledBinary)
+                Button(L10n.string("Remove")) { uninstallCLI() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// 状态行。一句话说完现在是什么情况。
+    private var cliStatusText: String {
+        guard let path = cliStatus.installedPath else {
+            return L10n.string("Not installed")
+        }
+        return L10n.string("Installed at %@", path)
     }
 
     /// 一行快捷键。
@@ -329,6 +390,35 @@ struct SettingsView: View {
     }
 
     // MARK: - Storage actions
+
+    private func refreshCLIStatus() {
+        cliStatus = CLIInstaller.status()
+    }
+
+    /// 把 `onlystick` 装到 PATH 上。
+    private func installCLI() {
+        do {
+            _ = try CLIInstaller.install()
+            refreshCLIStatus()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = L10n.string("The command line tool could not be installed")
+            alert.informativeText = L10n.string(
+                "Pick a folder you can write to, or install onlystick by hand from the app bundle."
+            )
+            alert.runModal()
+            refreshCLIStatus()
+        }
+    }
+
+    private func uninstallCLI() {
+        do {
+            try CLIInstaller.uninstall()
+        } catch {
+            Diagnostics.log("CLI uninstall failed: \(error)")
+        }
+        refreshCLIStatus()
+    }
 
     private func pickStorageFolder() {
         let panel = NSOpenPanel()
@@ -573,6 +663,10 @@ enum SettingsActions {
         date: Date = Date()
     ) throws -> URL {
         let sourceURL = settings.currentStorageURL
+        // 目标目录没有就建一个 —— 命令行给的是路径，用户很可能写了个
+        // 还不存在的目录（设置页那边是选现成的文件夹，看不出来）。
+        try FileManager.default.createDirectory(
+            at: destinationDirectory, withIntermediateDirectories: true)
         let backupURL = uniqueBackupURL(in: destinationDirectory, date: date)
 
         let staging = FileManager.default.temporaryDirectory

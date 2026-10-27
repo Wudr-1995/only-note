@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var hotkey: HotkeyManager?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    /// 本地 socket 服务端 —— 给 `onlystick` CLI 用。
+    private let cliServer = CLIServer()
+    private var cliRouter: CLICommandRouter?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 先装诊断日志 —— 后面任何一步出错都希望留下记录。
@@ -60,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         NSApp.mainMenu = Self.buildMainMenu(windowManager: wm, appDelegate: self)
         observeLanguageChanges()
+        startCLIServer(for: wm)
 
         wm.restoreAllNotes()
 
@@ -159,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 可能还有最后几个字只在内存里。
     func applicationWillTerminate(_ notification: Notification) {
         windowManager?.flushAllPendingContent()
+        cliServer.stop()
     }
 
     /// 上一次崩了 —— 告诉用户。
@@ -178,6 +183,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Diagnostics.revealLogs()
         }
         Diagnostics.clearCrashReport()
+    }
+
+    /// 起本地 socket 服务端，让 CLI 能控制这个 App。
+    ///
+    /// **测试宿主里不起** —— 免得测试跟别的进程抢同一个 socket。
+    private func startCLIServer(for windowManager: WindowManager) {
+        guard !Self.isRunningUnderTests else { return }
+        let router = CLICommandRouter(windowManager: windowManager)
+        cliRouter = router
+        cliServer.handler = { [weak self] request in
+            self?.cliRouter?.handle(request) ?? .failure("App 还没准备好")
+        }
+        cliServer.start()
     }
 
     /// App 内语言变了 → 重建主菜单。
@@ -378,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let window = NSWindow(
             // 尺寸必须跟 SettingsView 的 .frame 一致 —— 窗口不可缩放，
             // 矮一点底部会被裁掉。
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

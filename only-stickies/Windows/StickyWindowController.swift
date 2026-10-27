@@ -375,13 +375,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     /// 以前这里改的是全局默认值，于是在一张便签上按 ⌘+ 会把别的便签也
     /// 一起顶大。字号现在是 per-note 的，改完只落在这张便签上。
     func adjustFontSize(by delta: Double) {
-        let next = NoteFontSize.clamp(currentFontSize + delta)
-        guard next != currentFontSize else { return }
-        currentFontSize = next
-        editor?.setFontSize(next)
-        persistPresentation { note in
-            note.fontSize = next
-        }
+        setFontSize(currentFontSize + delta)
     }
 
     /// 这张便签当前的字号。
@@ -808,6 +802,53 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: - External content reconciliation
+
+    /// 把正文换成新内容，并落盘。
+    ///
+    /// **不能用 `applyLoadedBody`** —— 它先把 `lastKnownDiskBody` 设成新正文，
+    /// 编辑器回传的 change 于是被 `guard content != lastKnownDiskBody` 拦掉，
+    /// 新正文永远不落盘。CLI 的「改正文」走这里。
+    @discardableResult
+    func replaceBody(_ body: String) -> Bool {
+        do {
+            try store.writeNote(id: noteID, body: body)
+        } catch {
+            NSLog("Failed to replace note body: \(error)")
+            return false
+        }
+        currentBody = body
+        lastLoadedBody = body
+        lastKnownDiskBody = body
+        editor?.setContent(body)
+        updateToolbarState()
+        return true
+    }
+
+    /// 设绝对字号（`adjustFontSize` 是加减的）。
+    func setFontSize(_ size: Double) {
+        let next = NoteFontSize.clamp(size)
+        guard next != currentFontSize else { return }
+        currentFontSize = next
+        editor?.setFontSize(next)
+        persistPresentation { note in
+            note.fontSize = next
+        }
+    }
+
+    /// 设绝对折叠状态（`toggleCollapsed` 是翻转的）。
+    func setCollapsed(_ collapsed: Bool) {
+        guard collapsed != isCollapsed else { return }
+        isCollapsed = collapsed
+        if collapsed {
+            collapseWindow(animated: false)
+        } else {
+            restoreExpandedWindow()
+        }
+        persistPresentation { note in
+            note.collapsed = collapsed
+        }
+        updateToolbarState()
+    }
 
     func applyLoadedBody(_ body: String) {
         currentBody = body

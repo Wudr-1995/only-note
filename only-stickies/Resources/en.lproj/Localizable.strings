@@ -103,6 +103,17 @@
 "System Language" = "System Language";
 /* 语言 */
 "Interface Language" = "Interface Language";
+/* 命令行工具 */
+"Command Line Tool" = "Command Line Tool";
+"onlystick lets an agent read, edit and control your stickies." = "onlystick lets an agent read, edit and control your stickies.";
+"Install to PATH" = "Install to PATH";
+"Reinstall" = "Reinstall";
+"Remove" = "Remove";
+"Not installed" = "Not installed";
+"Installed at %@" = "Installed at %@";
+"That folder is not on your PATH. Add it to your shell profile to use onlystick directly." = "That folder is not on your PATH. Add it to your shell profile to use onlystick directly.";
+"The command line tool could not be installed" = "The command line tool could not be installed";
+"Pick a folder you can write to, or install onlystick by hand from the app bundle." = "Pick a folder you can write to, or install onlystick by hand from the app bundle.";
 /* 日志与崩溃 */
 "Open Logs" = "Open Logs";
 "Show the log file, useful when reporting a problem" = "Show the log file, useful when reporting a problem";

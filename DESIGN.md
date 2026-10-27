@@ -193,14 +193,21 @@ macOS 系统选中区对页面的对比度也只有 1.2:1 一档。3:1 的非文
   焦点由光标和工具栏表达，和 macOS 便笺一致。（用户确认 2026-10-22）
 - 不要让光标形态承担模式：NORMAL 与 VISUAL 的光标是同一个墨块，模式由芯片承担，
   VISUAL 靠蓝色选中带区分。（Agent 推断）
+- 不要在测试里用 `FileManager.enumerator` 遍历源码目录来列文件：
+  源码在 `~/Documents` 下面，而 `~/Documents` 是 iCloud 云盘管的目录，
+  第一次列它要走 FileProvider 守护进程来回一趟（实测 2.3 秒），
+  云盘正忙的时候能卡好几分钟 —— 测试就整个挂住，看着像代码坏了。
+  列文件用 `git ls-files`，读文件本身是快的。（2026-10-27 实测）
+- 不要在 CLI 里用 `request.args?["x"] = "y"` 写参数：`args` 还是 nil 的时候
+  这是**一次空操作**，开关会被整个丢掉。先把字典建出来。（2026-10-27 实测）
+- 不要让 CLI 自己写便签文件：App 退出时会 flush，App 还缓存着 db.json，
+  两边各写各的，App 一退出就把 CLI 的改动盖掉。写操作必须单一所有者。（2026-10-27）
 - 不要在 `~/Documents` 下面直接启动 esbuild 的服务进程：那个目录带
   `com.apple.macl`（App Management 保护），服务进程会挂死 —— bundle 写得出来，
   但进程不退出，`xcodebuild` 就一直等着。搬到临时目录就正常（33ms vs 无限期）。
   构建设置页的 CodeMirror bundle 时已经这么做了。（2026-10-27 实测）
-- 不要在测试里用 `FileManager.enumerator` 遍历目录：源码目录带
-  `com.apple.macl`（App Management 保护），一次遍历能卡好几分钟，
-  整个测试就挂死在那儿，看着像代码坏了。列文件用构建时拷好的清单，
-  读文件本身是快的。（2026-10-27 实测）
+- 不要在测试里用 `FileManager.enumerator` 遍历目录：受 macl 保护的目录
+  一次遍历能卡好几分钟。列文件用构建时拷好的清单。（2026-10-27 实测）
 
 ## 待迁移
 

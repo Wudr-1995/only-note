@@ -35,6 +35,20 @@
                ReferencedContainer = "container:only-stickies.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E599AFFA935C4E511A322945"
+               BuildableName = "onlystick"
+               BlueprintName = "onlystick"
+               ReferencedContainer = "container:only-stickies.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

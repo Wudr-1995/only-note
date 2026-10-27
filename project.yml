@@ -15,6 +15,9 @@ targets:
   only-stickies:
     type: application
     platform: macOS
+    dependencies:
+      # CLI 得先构建出来，设置页的「装到 PATH」才有东西可装。
+      - target: onlystick
     sources:
       - path: only-stickies
         excludes:
@@ -56,6 +59,20 @@ targets:
           EDITOR_OUTFILE="$CACHE/out/codemirror.bundle.js" node esbuild.config.mjs
           cp "$CACHE/out/codemirror.bundle.js" "$DEST/codemirror.bundle.js"
           cp "$CACHE/out/codemirror.bundle.js.map" "$DEST/codemirror.bundle.js.map"
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Embed onlystick CLI
+        script: |
+          set -euo pipefail
+          SRC="$BUILT_PRODUCTS_DIR/onlystick"
+          DST="$TARGET_BUILD_DIR/$PRODUCT_NAME.app/Contents/Resources/onlystick"
+          if [ ! -f "$SRC" ]; then
+            echo "error: onlystick was not built at $SRC"
+            exit 1
+          fi
+          mkdir -p "$(dirname "$DST")"
+          cp -f "$SRC" "$DST"
+          chmod 755 "$DST"
         basedOnDependencyAnalysis: false
     info:
       path: only-stickies/Info.plist
@@ -114,11 +131,40 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.onlystickiesTests
         GENERATE_INFOPLIST_FILE: YES
+  onlystick:
+    type: tool
+    platform: macOS
+    sources:
+      - path: only-stickiesCLI
+      # 协议、socket 路径、只读命令、参数解析 —— App 和 CLI 共用同一份，
+      # 两边算出来的东西才不会不一样。
+      - path: only-stickies/CLI/CLIProtocol.swift
+      - path: only-stickies/CLI/CLISocket.swift
+      - path: only-stickies/CLI/CLIReadCommands.swift
+      - path: only-stickies/CLI/CLIParser.swift
+      - path: only-stickies/CLI/CLIFormatter.swift
+      - path: only-stickies/Settings/L10n.swift
+      # 读盘要用到的那几个模型
+      - path: only-stickies/Models/Note.swift
+      - path: only-stickies/Models/NoteColor.swift
+      - path: only-stickies/Models/Frame.swift
+      - path: only-stickies/Models/ScreenInfo.swift
+      - path: only-stickies/Models/Database.swift
+      - path: only-stickies/Storage/NoteStore.swift
+      - path: only-stickies/Storage/TitleExtractor.swift
+    settings:
+      base:
+        PRODUCT_NAME: onlystick
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.onlystick
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: NO
+        CODE_SIGN_IDENTITY: "-"
 schemes:
   only-stickies:
     build:
       targets:
         only-stickies: all
+        onlystick: all
         only-stickiesTests: [test]
     run:
       config: Debug

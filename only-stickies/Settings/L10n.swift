@@ -1,11 +1,11 @@
 import Foundation
-import SwiftUI
 
 /// 本地化入口。
 ///
 /// - **SwiftUI** 的 `Text("…")` / `Button("…")` 用的是 `LocalizedStringKey`，
-///   但它们查的是 `Bundle.main` —— 运行时切不了语言。
-///   要跟着 App 内切换走，用 `Text(.localized("…"))`（见下面那个扩展）。
+///   但它们查的是 `Bundle.main` —— 运行时切不了语言
+///   （新版 SDK 的 `LocalizedStringKey` 连 bundle 参数都没有了）。
+///   所以 SwiftUI 那边也一律用 `Text(verbatim: L10n.string("…"))`，自己解析。
 /// - **AppKit** 的 `NSMenuItem(title:)`、`alert.messageText` 这类是
 ///   普通 String，得显式 `L10n.string("…")`。
 ///
@@ -42,8 +42,3 @@ enum L10n {
         String(format: string(key), arguments: arguments)
     }
 }
-
-// 注意：SwiftUI 的 `Text("…")` / `Button("…")` 走的是 `Bundle.main`，
-// **运行时切不了语言** —— LocalizedStringKey 在新版 SDK 里也没有 bundle 参数。
-// 所以 SwiftUI 那边也一律用 `Text(verbatim: L10n.string("…"))`，
-// 自己解析，自己控制。

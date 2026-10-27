@@ -41,6 +41,59 @@ final class WindowManager: NSObject, NSMenuDelegate {
         _ = createNewSticky()
     }
 
+    /// 新建便签。带参数的那版给 CLI 用。
+    @discardableResult
+    func createSticky(
+        text: String = "",
+        color: NoteColor? = nil,
+        fontSize: Double? = nil,
+        fontFamily: NoteFontFamily? = nil,
+        pinned: Bool = false
+    ) -> StickyWindowController? {
+        let created = createNewSticky()
+        guard let controller = created else { return nil }
+        if !text.isEmpty {
+            controller.replaceBody(text)
+        }
+        if let color {
+            controller.setColor(color)
+            controller.persistColor(color)
+        }
+        if let fontSize {
+            controller.setFontSize(fontSize)
+        }
+        if let fontFamily {
+            controller.setFontFamily(fontFamily)
+        }
+        if pinned {
+            controller.setPinned(true)
+            try? store.updateNote(id: controller.noteID) { $0.pinned = true }
+        }
+        return controller
+    }
+
+    /// 某个 id 的便签现在开着吗。
+    func isOpen(id: UUID) -> Bool {
+        controllers[id] != nil
+    }
+
+    /// 拿到某个 id 的控制器（没开窗就是 nil）。
+    func controller(for id: UUID) -> StickyWindowController? {
+        controllers[id]
+    }
+
+    /// 跳到下一张便签。返回有没有跳。
+    @discardableResult
+    func focusNextSticky() -> Bool {
+        let visible = controllers.values
+            .compactMap { $0.window }
+            .filter { $0.isVisible && !$0.isMiniaturized }
+            .sorted { $0.windowNumber < $1.windowNumber }
+        guard !visible.isEmpty else { return false }
+        let front = NSApp.keyWindow ?? NSApp.mainWindow ?? visible[0]
+        return cycleSticky(from: front, backward: false)
+    }
+
     @discardableResult
     func createNewSticky() -> StickyWindowController? {
         let screen = ScreenHelper.activeScreen()

@@ -103,6 +103,17 @@
 "System Language" = "跟随系统";
 /* 语言 */
 "Interface Language" = "界面语言";
+/* 命令行工具 */
+"Command Line Tool" = "命令行工具";
+"onlystick lets an agent read, edit and control your stickies." = "onlystick 让 Agent 直接读、改、控制便签。";
+"Install to PATH" = "装到 PATH";
+"Reinstall" = "重新安装";
+"Remove" = "移除";
+"Not installed" = "未安装";
+"Installed at %@" = "已安装于 %@";
+"That folder is not on your PATH. Add it to your shell profile to use onlystick directly." = "那个目录不在你的 PATH 里。把它加进 shell 配置，才能直接用 onlystick。";
+"The command line tool could not be installed" = "命令行工具没能装上";
+"Pick a folder you can write to, or install onlystick by hand from the app bundle." = "换一个你写得进去的目录，或者直接从 App 包里手动装 onlystick。";
 /* 日志与崩溃 */
 "Open Logs" = "打开日志";
 "Show the log file, useful when reporting a problem" = "查看日志文件，报告问题时用得上";

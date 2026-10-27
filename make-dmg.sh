@@ -76,6 +76,14 @@ fi
 APP_PATH="$ARCHIVE_PATH/Products/Applications/${APP_NAME}.app"
 test -d "$APP_PATH"
 
+# CLI 必须跟着 App 一起走 —— 设置页的「装到 PATH」靠的就是包里这个二进制。
+CLI_PATH="$APP_PATH/Contents/Resources/onlystick"
+if [[ ! -x "$CLI_PATH" ]]; then
+    echo "Error: the onlystick CLI is missing from the app bundle ($CLI_PATH)."
+    echo "       The 'Embed onlystick CLI' build phase did not run."
+    exit 1
+fi
+
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 if ! spctl --assess --type execute --verbose=2 "$APP_PATH"; then
     echo "Warning: Gatekeeper assessment failed. This is expected for local unsigned or non-notarized builds."
