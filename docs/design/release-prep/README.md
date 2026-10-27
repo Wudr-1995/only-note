@@ -156,11 +156,32 @@ App 自己写自己读是好的（`storagePathBookmark` 就是这么活下来的
 
 | | |
 |---|---|
-| Swift 单测 | **206 / 0**（Debug 与 Release 都跑过），比上轮 +10 |
+| Swift 单测 | **260 / 0**（Debug 与 Release 都跑过），比上轮 +54 |
 | JS 单测 | 127 / 0（这轮没动 JS） |
 | 中文确实生效 | 测试里读到的菜单标题是「剪切」「关闭」「置顶」「颜色」「字体」「更多」 |
 | App 内切语言 | 单测覆盖：切语言 → bundle 和字符串都变、主菜单跟着变、重启后还在 |
 | 本地化守卫 | en / zh-Hans 各 100 键，键集完全一致，代码里用到的键全部有翻译 |
+| 命令行工具 | `onlystick` 实机跑通：读（list/read/search/stats）写（create/set-text/set-color/pin/collapse/delete）窗口（show/hide/focus）导出、软链安装、自动拉起 App |
+
+---
+
+## 六、命令行工具（2026-10-27 加的）
+
+设计细节见 `docs/design/cli/README.md`。这里只记跟上线有关的部分。
+
+**随 App 一起分发**：`only-stickies.app/Contents/Resources/onlystick`。
+设置页 → 通用 → 「命令行工具」→「装到 PATH」，装的是**软链**
+（`onlystick` → App 包里那个二进制）。
+
+- 装的是 Resources 而不是 `Contents/Helpers` —— Helpers 是嵌套代码的位置，
+  得跟着 App 签名走一遍嵌套代码的规矩；Resources 只是资源，不参与那套校验。
+- 装软链而不是拷贝：App 升级 CLI 跟着升级，而且 CLI 能顺着软链找到
+  **同版本**的 App（自动拉起时不会拉起 `/Applications` 里的旧版本）。
+- MAS 下要改：socket 路径得靠 App Group 共享；沙盒里写不了 `/usr/local/bin`，
+  「装到 PATH」得改成让用户手动做。
+
+**`make-dmg.sh` 会检查包里有没有这个二进制**，没有就直接失败 ——
+不然会出一个「设置页说没有 CLI」的包。
 
 ### 没验证到的
 
