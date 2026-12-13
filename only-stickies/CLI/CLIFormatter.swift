@@ -23,7 +23,12 @@ enum CLIFormatter {
         case CLICommand.list:
             return listText(value)
         case CLICommand.read:
-            return value.stringValue ?? ""
+            if let body = value.stringValue { return body }
+            return (value.arrayValue ?? []).compactMap { item -> String? in
+                guard let note = item.objectValue, let id = note["id"]?.stringValue,
+                      let body = note["body"]?.stringValue else { return nil }
+                return "\(id)\n\(body)"
+            }.joined(separator: "\n\n")
         case CLICommand.search:
             return searchText(value)
         case CLICommand.stats:

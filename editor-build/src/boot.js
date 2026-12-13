@@ -1,5 +1,5 @@
 import { EditorView, basicSetup } from 'codemirror';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, Transaction } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
 import { defaultKeymap, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
@@ -15,6 +15,8 @@ import { createWebKitSelectionGuard } from './platformPatches/webkitSelectionPat
 import { markdownKeymap } from './markdownKeymap.js';
 import { createOrderedListRenumbering } from './markdownCommands.js';
 import { normalizeVimMode, resolveVimMode } from './vimMode.js';
+
+const loadedFromHost = Annotation.define();
 
 function livePreviewExtensions(mode, disableDecorations, livePreviewExtension, host) {
   if (disableDecorations || !shouldUseLivePreview(mode)) return [];
@@ -202,6 +204,7 @@ export function buildEditorExtensions(options = {}) {
       vimModeTracker?.sync(update.view);
       historyStateTracker?.sync(update.view);
       if (!update.docChanged) return;
+      if (update.transactions.every(tr => !tr.docChanged || tr.annotation(loadedFromHost))) return;
       host.emit('change', { text: update.state.doc.toString() });
     }),
   );
@@ -274,6 +277,8 @@ export function createEditor(target, initialDoc = '', options = {}) {
     setText(text) {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
+        // Loading from disk must not echo a stale change or make the empty boot document undoable.
+        annotations: [loadedFromHost.of(true), Transaction.addToHistory.of(false)],
       });
       view.contentDOM.focus();
     },

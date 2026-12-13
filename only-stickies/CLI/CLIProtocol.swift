@@ -164,6 +164,7 @@ enum CLIError: LocalizedError {
     case missingArgument(String)
     case creationFailed
     case writeFailed
+    case conflictingEdits
 
     var errorDescription: String? {
         switch self {
@@ -178,6 +179,8 @@ enum CLIError: LocalizedError {
             return "创建便签失败（存储位置可能不可用）"
         case .writeFailed:
             return "写盘失败（存储位置可能不可用）"
+        case .conflictingEdits:
+            return "便签和磁盘文件都有改动，请先在 App 中解决冲突"
         }
     }
 }

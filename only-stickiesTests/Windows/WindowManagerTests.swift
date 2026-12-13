@@ -13,6 +13,67 @@ final class WindowManagerTests: XCTestCase {
         store = try NoteStore(rootURL: storage.url)
     }
 
+    func testFlushChecksForExternalEditsBeforeWatcherFires() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "draft")
+        try store.writeNote(id: controller.noteID, body: "external")
+        var prompts = 0
+        manager.conflictResolutionProvider = { controller, current, disk in
+            prompts += 1
+            XCTAssertEqual(current, "draft")
+            XCTAssertEqual(disk, "external")
+            // 弹窗导致便签失焦时会再次 flush。
+            if prompts == 1 { controller.flushContentToDisk() }
+            return .useDiskVersion
+        }
+
+        controller.flushContentToDisk()
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(controller.currentBody, "external")
+        XCTAssertEqual(try store.readNote(id: controller.noteID), "external")
+    }
+
+    func testFlushingCleanNotePreservesModificationDate() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createNewSticky())
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("")
+        let key = controller.noteID.uuidString
+        let before = try store.loadDatabase().notes[key]?.modifiedAt
+        controller.flushContentToDisk()
+        XCTAssertEqual(try store.loadDatabase().notes[key]?.modifiedAt, before)
+    }
+
+    func testEditorReloadCannotTurnAConflictIntoAnUnconditionalWrite() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createSticky(text: "original"))
+        defer { controller.window?.close() }
+        let editor = try XCTUnwrap(controller.editor)
+        controller.editor(editor, didChangeContent: "draft")
+        try store.writeNote(id: controller.noteID, body: "external")
+        manager.conflictResolutionProvider = { _, _, _ in nil }
+        controller.editorDidBecomeReady(editor)
+        XCTAssertFalse(manager.flushAllPendingContent())
+        XCTAssertEqual(try store.readNote(id: controller.noteID), "external")
+        XCTAssertEqual(controller.currentBody, "draft")
+        controller.applyLoadedBody("external")
+    }
+
+    func testDeletionKeepsTheNoteWhenTheIndexCannotBeWritten() throws {
+        let manager = WindowManager(store: store)
+        let controller = try XCTUnwrap(manager.createSticky(text: "keep"))
+        defer { controller.window?.close() }
+        try FileManager.default.moveItem(at: storage.dbURL, to: storage.url.appendingPathComponent("old.json"))
+        try FileManager.default.createDirectory(at: storage.dbURL, withIntermediateDirectories: false)
+        XCTAssertFalse(manager.deleteNote(id: controller.noteID))
+        XCTAssertTrue(manager.isOpen(id: controller.noteID))
+        XCTAssertEqual(try store.readNote(id: controller.noteID), "keep")
+        XCTAssertNotNil(try store.loadDatabase().notes[controller.noteID.uuidString])
+    }
+
     /// 新便签拿"新便签初始字号"开局。
     func testNewStickyStartsWithTheConfiguredFontSize() throws {
         let original = SettingsStore.shared.newStickyFontSize

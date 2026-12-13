@@ -8,6 +8,17 @@ final class CLIParserTests: XCTestCase {
 
     // MARK: - 基本命令
 
+    func testWindowCommandsAndExportRequireTheApp() throws {
+        for name in ["show", "hide"] {
+            let invocation = try CLIParser.parse([name, "abc"])
+            XCTAssertEqual(invocation.request.ids, ["abc"])
+            XCTAssertFalse(invocation.allowsOffline)
+            XCTAssertThrowsError(try CLIParser.parse([name]))
+        }
+        XCTAssertFalse(try CLIParser.parse(["focus"]).allowsOffline)
+        XCTAssertFalse(try CLIParser.parse(["export", "--out", "/tmp"]).allowsOffline)
+    }
+
     func testListNeedsNoArguments() throws {
         let invocation = try CLIParser.parse(["list"])
         XCTAssertEqual(invocation.request.cmd, CLICommand.list)

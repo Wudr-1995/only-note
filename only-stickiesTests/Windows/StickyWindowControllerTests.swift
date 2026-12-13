@@ -1122,9 +1122,8 @@ final class StickyWindowControllerTests: XCTestCase {
     /// 以前靠一个 0.5 秒的时间窗来分辨 —— 那半秒里真·外部的改动
     /// 会被静默吞掉，用户根本不知道自己的便签跟外面不一致了。
     func testOurOwnWriteComingBackIsNotTreatedAsAnExternalChange() throws {
-        let (controller, _, _) = try makeThrottleHarness()
+        let (controller, _, _) = try makeThrottleHarness(body: "original")
         defer { controller.window?.close() }
-        controller.applyLoadedBody("original")
 
         controller.editor(controller.editor!, didChangeContent: "ours")
         controller.flushContentToDisk()
@@ -1138,9 +1137,8 @@ final class StickyWindowControllerTests: XCTestCase {
     /// 这是那个 0.5 秒时间窗最要命的地方：自写之后的半秒内，
     /// 外部改动会被静默忽略。
     func testExternalChangeRightAfterOurOwnWriteIsStillDetected() throws {
-        let (controller, _, _) = try makeThrottleHarness()
+        let (controller, _, _) = try makeThrottleHarness(body: "original")
         defer { controller.window?.close() }
-        controller.applyLoadedBody("original")
 
         controller.editor(controller.editor!, didChangeContent: "ours")
         controller.flushContentToDisk()
@@ -1154,9 +1152,8 @@ final class StickyWindowControllerTests: XCTestCase {
     ///
     /// 动了就会把光标弹回文档开头 —— 打字打到一半被弹回去是最烦的。
     func testUnchangedDiskContentDoesNotDisturbTheEditor() throws {
-        let (controller, _, _) = try makeThrottleHarness()
+        let (controller, _, _) = try makeThrottleHarness(body: "original")
         defer { controller.window?.close() }
-        controller.applyLoadedBody("original")
         controller.editor(controller.editor!, didChangeContent: "ours")
         controller.flushContentToDisk()
 
@@ -1166,17 +1163,19 @@ final class StickyWindowControllerTests: XCTestCase {
     }
 
     /// 造一个节流测试用的环境：把三个间隔调短，方便测试等。
-    private func makeThrottleHarness() throws -> (StickyWindowController, NoteStore, Note) {
+    private func makeThrottleHarness(body: String = "") throws -> (StickyWindowController, NoteStore, Note) {
         let storage = try TestStorage()
+        // 保持临时目录存活到测试结束，确保读回的基线与编辑器一致。
+        addTeardownBlock { _ = storage }
         let store = try NoteStore(rootURL: storage.url)
         let note = makeNote()
-        try store.writeNote(id: note.id, body: "")
+        try store.writeNote(id: note.id, body: body)
         try store.saveDatabase(Database(notes: [note.id.uuidString: note]))
         let controller = StickyWindowController(note: note, store: store)
         // 模拟"编辑器已经把磁盘上的内容读进来了"。
         // 没读进来之前是不许写盘的 —— 那时候 currentBody 是空的，
         // 写下去就是把用户的便签清空。
-        controller.applyLoadedBody("")
+        controller.applyLoadedBody(body)
         return (controller, store, note)
     }
 

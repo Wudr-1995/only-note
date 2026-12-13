@@ -21,16 +21,15 @@ final class CLICommandRouter {
             switch request.cmd {
             case CLICommand.list:
                 return .success(try CLIReadCommands.list(
-                    store: store, isOpen: { windowManager.isOpen(id: $0) }))
+                    store: store, bodyForNote: readBody, isOpen: { windowManager.isOpen(id: $0) }))
             case CLICommand.read:
-                let id = try CLIReadCommands.resolve(request.id ?? "", store: store)
-                return .success(try CLIReadCommands.read(store: store, id: id))
+                return .success(try CLIReadCommands.read(request, store: store, bodyForNote: readBody))
             case CLICommand.search:
                 guard let query = request.query, !query.isEmpty else {
                     throw CLIError.missingArgument("query")
                 }
                 return .success(try CLIReadCommands.search(
-                    store: store, query: query, limit: request.limit))
+                    store: store, query: query, limit: request.limit, bodyForNote: readBody))
             case CLICommand.stats:
                 var result = try CLIReadCommands.stats(store: store).objectValue ?? [:]
                 result["openWindows"] = .number(Double(windowManager.openNoteCount))
@@ -75,7 +74,8 @@ final class CLICommandRouter {
         guard let path = request.outputPath, !path.isEmpty else {
             throw CLIError.missingArgument("outputPath")
         }
-        let url = try SettingsActions.exportBackup(to: URL(fileURLWithPath: path))
+        let url = try SettingsActions.exportBackup(
+            to: URL(fileURLWithPath: path), sourceURL: windowManager.savedStorageURL())
         return .object([
             "path": .string(url.path),
             "name": .string(url.lastPathComponent)
@@ -111,8 +111,8 @@ final class CLICommandRouter {
         guard let text = request.body else { throw CLIError.missingArgument("body") }
         var changed: [JSONValue] = []
         for id in try targets(request) {
-            let body = try store.readNote(id: id)
-            if body == text { continue }
+            let body = try bodyForUpdate(id)
+            if body == text, windowManager.controller(for: id)?.hasPendingEdits != true { continue }
             try write(id: id, body: text)
             changed.append(.string(id.uuidString))
         }
@@ -123,7 +123,7 @@ final class CLICommandRouter {
         guard let text = request.body else { throw CLIError.missingArgument("body") }
         var changed: [JSONValue] = []
         for id in try targets(request) {
-            let body = try store.readNote(id: id)
+            let body = try bodyForUpdate(id)
             let separator = body.isEmpty || body.hasSuffix("\n") ? "" : "\n"
             try write(id: id, body: body + separator + text)
             changed.append(.string(id.uuidString))
@@ -208,7 +208,7 @@ final class CLICommandRouter {
     private func handleDelete(_ request: CLIRequest) throws -> JSONValue {
         var deleted: [JSONValue] = []
         for id in try targets(request) {
-            windowManager.deleteNote(id: id)
+            guard windowManager.deleteNote(id: id) else { throw CLIError.writeFailed }
             deleted.append(.string(id.uuidString))
         }
         return .object(["deleted": .array(deleted), "count": .number(Double(deleted.count))])
@@ -235,35 +235,30 @@ final class CLICommandRouter {
 
     // MARK: - 工具
 
-    /// 这次要操作哪些便签。
-    ///
-    /// 多个 id 就批量做；`--all` 就全部。
     private func targets(_ request: CLIRequest) throws -> [UUID] {
-        // `ids` 里已经包含了第一个 id —— 再单独加一遍 `id` 会让同一张
-        // 便签被操作两次（"updated 2 张"就是这么来的）。
-        var raw: [String] = request.ids ?? []
-        if raw.isEmpty, let id = request.id { raw = [id] }
-        if request.args?["all"] == "true" {
-            let db = try store.loadDatabase()
-            return db.notes.keys.compactMap(UUID.init(uuidString:))
-        }
-        guard !raw.isEmpty else { throw CLIError.missingArgument("id") }
-        return try raw.map { try CLIReadCommands.resolve($0, store: store) }
+        try CLIReadCommands.targets(request, store: store)
     }
 
-    /// 写正文。
-    ///
-    /// **不能复用 `applyLoadedBody`** —— 它先把 `lastKnownDiskBody` 设成新正文，
-    /// 编辑器回传的 change 于是被 `guard content != lastKnownDiskBody` 拦掉，
-    /// 新正文永远不落盘。这里先写盘再同步编辑器。
-    private func write(id: UUID, body: String) throws {
-        if let controller = windowManager.controller(for: id) {
-            guard controller.replaceBody(body) else {
-                throw CLIError.writeFailed
-            }
-            return
+    private func readBody(_ id: UUID) throws -> String {
+        if let controller = windowManager.controller(for: id), controller.hasPendingEdits {
+            return controller.currentBody
         }
+        return try store.readNote(id: id)
+    }
+
+    /// 追加要接在编辑器最新内容后面。两边都改过时，交给 App 的冲突提示处理。
+    private func bodyForUpdate(_ id: UUID) throws -> String {
+        let disk = try store.readNote(id: id)
+        guard let controller = windowManager.controller(for: id) else { return disk }
+        if case .conflict = controller.reconcileExternalBody(disk) {
+            throw CLIError.conflictingEdits
+        }
+        return controller.currentBody
+    }
+
+    private func write(id: UUID, body: String) throws {
         try store.writeNote(id: id, body: body)
+        windowManager.controller(for: id)?.applyLoadedBody(body)
         try store.updateNote(id: id) { $0.modifiedAt = Date() }
     }
 }

@@ -47,6 +47,26 @@ final class StorageMigratorTests: XCTestCase {
         ))
     }
 
+    func testMigrationDoesNotRemoveAnExistingStagingFolder() throws {
+        let existing = targetRoot.appendingPathComponent(".only-stickies-migration-staging")
+        try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: false)
+        let file = existing.appendingPathComponent("keep.md")
+        try Data("keep".utf8).write(to: file)
+        try StorageMigrator.migrate(from: sourceRoot, to: targetRoot)
+        XCTAssertEqual(try Data(contentsOf: file), Data("keep".utf8))
+    }
+
+    func testMigrationRejectsDestinationsInsideCopiedFolders() throws {
+        try writeValidStorage(root: sourceRoot, noteID: UUID(), body: "source")
+        for folder in ["notes", "assets"] {
+            let target = sourceRoot.appendingPathComponent(folder).appendingPathComponent("nested")
+            XCTAssertThrowsError(try StorageMigrator.migrate(from: sourceRoot, to: target)) { error in
+                XCTAssertEqual(error as? StorageMigrationError, .targetInsideSourceData)
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        }
+    }
+
     func testRefusesToOverwriteExistingTargetStorage() throws {
         let noteID = UUID()
         try writeValidStorage(root: sourceRoot, noteID: noteID, body: "source")

@@ -225,6 +225,15 @@ final class NoteStoreTests: XCTestCase {
 
     // MARK: - Corrupted database
 
+    func testFailedCopyDoesNotLeaveAnUnindexedFile() throws {
+        let source = Note(id: UUID(), color: .yellow, frame: .default, pinned: false,
+                          createdAt: Date(), modifiedAt: Date())
+        _ = try store.loadDatabase()
+        try FileManager.default.createDirectory(at: storage.dbURL, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try store.duplicateNote(from: source, body: "external"))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: storage.notesURL.path).isEmpty)
+    }
+
     /// db.json 是空文件 —— 当成空库，不能抛错。
     ///
     /// 以前这里直接抛错，后果是：便签一个都不恢复、**新建便签也静默失败**
@@ -236,6 +245,21 @@ final class NoteStoreTests: XCTestCase {
 
         XCTAssertTrue(db.notes.isEmpty)
         XCTAssertNotNil(store.lastDatabaseProblem, "读不出来要说出来")
+        let backups = try FileManager.default.contentsOfDirectory(atPath: storage.url.path)
+            .filter { $0.hasPrefix("db.json.broken-") }
+        XCTAssertEqual(backups.count, 1)
+    }
+
+    func testDifferentBrokenIndexesNeverShareABackup() throws {
+        for content in ["broken one", "broken two"] {
+            try Data(content.utf8).write(to: storage.dbURL, options: .atomic)
+            let reader = try NoteStore(rootURL: storage.url)
+            XCTAssertTrue(try reader.loadDatabase().notes.isEmpty)
+        }
+        let backups = try FileManager.default.contentsOfDirectory(atPath: storage.url.path)
+            .filter { $0.hasPrefix("db.json.broken-") }
+        let contents = try backups.map { try String(contentsOf: storage.url.appendingPathComponent($0)) }
+        XCTAssertEqual(Set(contents), ["broken one", "broken two"])
     }
 
     /// db.json 解不开 —— 备份一份，然后按空库继续。

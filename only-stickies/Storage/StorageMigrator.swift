@@ -2,36 +2,40 @@ import Foundation
 
 enum StorageMigrationError: Error, Equatable {
     case targetContainsStorage
+    case targetInsideSourceData
     case missingNoteFile(UUID)
 }
 
 enum StorageMigrator {
-    private static let stagingName = ".only-stickies-migration-staging"
     private static let storageItemNames = ["db.json", "notes", "assets"]
 
     static func migrate(from sourceRoot: URL, to targetRoot: URL) throws {
         let sourceRoot = sourceRoot.standardizedFileURL
         let targetRoot = targetRoot.standardizedFileURL
-        let stagingURL = targetRoot.appendingPathComponent(stagingName)
+        let stagingURL = targetRoot.appendingPathComponent(".only-stickies-migration-staging-\(UUID().uuidString)")
         var committedURLs: [URL] = []
 
+        // 暂存目录建在目标目录下，不能让它出现在即将递归复制的目录里。
+        let target = targetRoot.resolvingSymlinksInPath().pathComponents
+        for folder in ["notes", "assets"] {
+            let source = sourceRoot.appendingPathComponent(folder).resolvingSymlinksInPath()
+            if target.starts(with: source.pathComponents) {
+                throw StorageMigrationError.targetInsideSourceData
+            }
+        }
         try ensureTargetIsAvailable(targetRoot)
         try FileManager.default.createDirectory(at: targetRoot, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: stagingURL.path) {
-            try FileManager.default.removeItem(at: stagingURL)
-        }
+        try FileManager.default.createDirectory(at: stagingURL, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: stagingURL) }
 
         do {
-            try FileManager.default.createDirectory(at: stagingURL, withIntermediateDirectories: true)
             try stageStorage(from: sourceRoot, to: stagingURL)
             try validateStorage(at: stagingURL)
             try commitStorage(from: stagingURL, to: targetRoot, committedURLs: &committedURLs)
-            try? FileManager.default.removeItem(at: stagingURL)
         } catch {
             for url in committedURLs.reversed() {
                 try? FileManager.default.removeItem(at: url)
             }
-            try? FileManager.default.removeItem(at: stagingURL)
             throw error
         }
     }

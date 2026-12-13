@@ -122,6 +122,8 @@
 /* 提示与错误 */
 "The note index could not be read" = "The note index could not be read";
 "db.json is empty. Starting with an empty library." = "db.json is empty. Starting with an empty library.";
+"Could not back up the damaged db.json. %@" = "Could not back up the damaged db.json. %@";
+"Some stickies could not be saved. Check the storage location and try again." = "Some stickies could not be saved. Check the storage location and try again.";
 "db.json could not be parsed. A backup was saved as %@." = "db.json could not be parsed. A backup was saved as %@.";
 "The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty." = "The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty.";
 "Cannot open the storage location you chose" = "Cannot open the storage location you chose";

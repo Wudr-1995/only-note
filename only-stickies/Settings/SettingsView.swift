@@ -434,7 +434,7 @@ struct SettingsView: View {
         switch askStorageChangeMode(for: url) {
         case .moveExisting:
             do {
-                try SettingsActions.moveStorage(to: url)
+                try SettingsActions.moveStorage(to: url, sourceURL: WindowManager.shared?.savedStorageURL())
                 refreshStorageState()
                 onStorageChanged()
                 showStorageMoveNotice()
@@ -442,6 +442,7 @@ struct SettingsView: View {
                 showStorageMoveError(error)
             }
         case .useOnly:
+            guard canSwitchStorage() else { return }
             SettingsActions.changeStorage(to: url)
             refreshStorageState()
             onStorageChanged()
@@ -458,9 +459,20 @@ struct SettingsView: View {
     }
 
     private func useDefaultStorageFolder() {
+        guard canSwitchStorage() else { return }
         SettingsActions.useDefaultStorage()
         refreshStorageState()
         onStorageChanged()
+    }
+
+    private func canSwitchStorage() -> Bool {
+        do {
+            _ = try WindowManager.shared?.savedStorageURL()
+            return true
+        } catch {
+            NSAlert(error: error).runModal()
+            return false
+        }
     }
 
     private func exportBackup() {
@@ -475,7 +487,8 @@ struct SettingsView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
-            let backupURL = try SettingsActions.exportBackup(to: url)
+            let backupURL = try SettingsActions.exportBackup(
+                to: url, sourceURL: WindowManager.shared?.savedStorageURL())
             showBackupNotice(backupURL: backupURL)
         } catch {
             showBackupError(error)
@@ -642,10 +655,11 @@ enum SettingsActions {
         settings.saveStorageBookmark(url)
     }
 
-    static func moveStorage(to url: URL, settings: SettingsStore = .shared) throws {
-        let sourceURL = settings.currentStorageURL
+    static func moveStorage(
+        to url: URL, sourceURL: URL? = nil, settings: SettingsStore = .shared
+    ) throws {
         let targetURL = settings.normalizedStorageURL(for: url)
-        try StorageMigrator.migrate(from: sourceURL, to: targetURL)
+        try StorageMigrator.migrate(from: sourceURL ?? settings.currentStorageURL, to: targetURL)
         settings.saveStorageBookmark(targetURL)
     }
 
@@ -659,10 +673,11 @@ enum SettingsActions {
     /// 用户拿到手是一堆散文件。"导出"应该给一个文件。
     static func exportBackup(
         to destinationDirectory: URL,
+        sourceURL: URL? = nil,
         settings: SettingsStore = .shared,
         date: Date = Date()
     ) throws -> URL {
-        let sourceURL = settings.currentStorageURL
+        let sourceURL = sourceURL ?? settings.currentStorageURL
         // 目标目录没有就建一个 —— 命令行给的是路径，用户很可能写了个
         // 还不存在的目录（设置页那边是选现成的文件夹，看不出来）。
         try FileManager.default.createDirectory(
@@ -693,7 +708,7 @@ enum SettingsActions {
     /// 把目录打成一个 zip。
     ///
     /// 用 `NSFileCoordinator` 的 `.forUploading` —— 系统自带的打包方式，
-    /// 不用外部命令。打不成就退回成文件夹，至少数据是全的。
+    /// 不用外部命令。失败时交给调用者报错，避免把文件夹当作 zip。
     private static func zip(_ directory: URL, to destination: URL) throws {
         var coordinatorError: NSError?
         var copyError: Error?
@@ -708,16 +723,8 @@ enum SettingsActions {
                 copyError = error
             }
         }
-        if let coordinatorError {
-            NSLog("Backup zip failed: \(coordinatorError)")
-        }
-        if let copyError {
-            NSLog("Backup zip copy failed: \(copyError)")
-        }
-        if !FileManager.default.fileExists(atPath: destination.path) {
-            // 打不成 zip 就给文件夹，不要让用户什么都拿不到。
-            try FileManager.default.copyItem(at: directory, to: destination)
-        }
+        if let coordinatorError { throw coordinatorError }
+        if let copyError { throw copyError }
     }
 
     private static func uniqueBackupURL(in directory: URL, date: Date) -> URL {

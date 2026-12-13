@@ -122,6 +122,8 @@
 /* 提示与错误 */
 "The note index could not be read" = "便签索引读不出来";
 "db.json is empty. Starting with an empty library." = "db.json 是空的，已经按空库重新开始。";
+"Could not back up the damaged db.json. %@" = "无法备份损坏的 db.json。%@";
+"Some stickies could not be saved. Check the storage location and try again." = "部分便签未能保存，请检查存储位置后重试。";
 "db.json could not be parsed. A backup was saved as %@." = "db.json 解析失败，已经备份成 %@。";
 "The note files themselves (the .md files in notes/) were not touched — only the index is unreadable, so the list is currently empty." = "便签正文（notes/ 里的 .md 文件）没有动，只是索引读不了，所以现在显示的是一张空列表。";
 "Cannot open the storage location you chose" = "打不开你设置的存储位置";

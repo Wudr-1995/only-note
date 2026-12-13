@@ -111,7 +111,7 @@ final class MarkdownEditor: NSView {
     /// 由网页里的 CodeMirror 上报 —— NSUndoManager 那边什么都不知道。
     private(set) var canUndo = false
     private(set) var canRedo = false
-    // Last body pushed to the editor via setContent. Used to dedupe
+    // Latest body sent to or reported by the editor. Used to dedupe
     // identical calls (the file watcher can fire many events for one
     // save, and iCloud's `bird` re-touches the file after we write it
     // — both paths eventually call setContent with the same string).
@@ -410,6 +410,7 @@ final class MarkdownEditor: NSView {
     private func handleMessage(type: String, text: String?, payload: [String: Any]) {
         switch type {
         case "ready":
+            lastSetContentBody = nil
             isReady = true
             applyBackgroundColor()
             applyFontSize()
@@ -420,6 +421,8 @@ final class MarkdownEditor: NSView {
                                        completionHandler: nil)
         case "change":
             if let text = text {
+                // 用户改过后，外部恢复到上一次加载的内容也必须刷新编辑器。
+                lastSetContentBody = text
                 delegate?.editor(self, didChangeContent: text)
             }
         case "log":

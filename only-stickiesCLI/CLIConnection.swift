@@ -165,8 +165,7 @@ struct CLIConnection {
             case CLICommand.list:
                 return .success(try CLIReadCommands.list(store: store, isOpen: { _ in false }))
             case CLICommand.read:
-                let id = try CLIReadCommands.resolve(request.id ?? "", store: store)
-                return .success(try CLIReadCommands.read(store: store, id: id))
+                return .success(try CLIReadCommands.read(request, store: store))
             case CLICommand.search:
                 guard let query = request.query, !query.isEmpty else {
                     throw CLIError.missingArgument("query")

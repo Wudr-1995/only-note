@@ -42,6 +42,18 @@ function historyStates(messages) {
   return messages.filter((message) => message.type === 'historyState');
 }
 
+test('loading a sticky cannot be undone to a blank document or echoed as typing', async () => {
+  const { controller, messages } = await createTestEditor('');
+  controller.setText('saved');
+  assert.equal(messages.some((message) => message.type === 'change'), false);
+  assert.equal(controller.undo(), false);
+  assert.equal(controller.view.state.doc.toString(), 'saved');
+  controller.view.dispatch({ changes: { from: 5, insert: '!' }, userEvent: 'input' });
+  assert.equal(controller.undo(), true);
+  assert.equal(controller.view.state.doc.toString(), 'saved');
+  assert.equal(controller.undo(), false);
+});
+
 test('undo goes back to the content before the last edit', async () => {
   const { controller } = await createTestEditor('hello');
   controller.view.dispatch({

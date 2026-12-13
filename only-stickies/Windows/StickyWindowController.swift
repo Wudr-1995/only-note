@@ -174,6 +174,9 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     /// 0.5 秒的时间窗来判断 —— 那半秒里真正的外部改动会被静默吞掉。
     /// 现在比内容：写出去的那一版被读回来，内容一样，就不是外部改动。
     private var lastKnownDiskBody: String?
+    var hasPendingEdits: Bool { currentBody != lastLoadedBody }
+    var onContentConflict: ((String, String) -> Void)?
+    private var needsModifiedAtUpdate = false
     /// 待落盘的正文写入任务。
     private var pendingContentWrite: DispatchWorkItem?
     /// 上一次正文真正写盘的时间。
@@ -780,7 +783,16 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         let body = currentBody
         guard body != knownDiskBody else { return }
         do {
+            // FileWatcher 会合并事件。失焦或定时保存可能比它更早执行。
+            let disk = try store.readNote(id: noteID)
+            if disk != knownDiskBody {
+                if case let .conflict(current, external) = reconcileExternalBody(disk) {
+                    onContentConflict?(current, external)
+                }
+                return
+            }
             try store.writeNote(id: noteID, body: body)
+            needsModifiedAtUpdate = true
             lastKnownDiskBody = body
             // 编辑器里的内容已经安全躺在磁盘上了 —— 之后外部再改这份文件，
             // 就可以直接接受，不用当成冲突。
@@ -794,35 +806,16 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     /// 把"最后修改时间"写回 db.json。
     private func writeModifiedAtToDisk() {
         pendingMetadataWrite = nil
+        guard needsModifiedAtUpdate else { return }
         do {
             try store.updateNote(id: noteID) { $0.modifiedAt = Date() }
+            needsModifiedAtUpdate = false
         } catch {
             NSLog("Failed to persist modifiedAt: \(error)")
         }
     }
 
     // MARK: - External content reconciliation
-
-    /// 把正文换成新内容，并落盘。
-    ///
-    /// **不能用 `applyLoadedBody`** —— 它先把 `lastKnownDiskBody` 设成新正文，
-    /// 编辑器回传的 change 于是被 `guard content != lastKnownDiskBody` 拦掉，
-    /// 新正文永远不落盘。CLI 的「改正文」走这里。
-    @discardableResult
-    func replaceBody(_ body: String) -> Bool {
-        do {
-            try store.writeNote(id: noteID, body: body)
-        } catch {
-            NSLog("Failed to replace note body: \(error)")
-            return false
-        }
-        currentBody = body
-        lastLoadedBody = body
-        lastKnownDiskBody = body
-        editor?.setContent(body)
-        updateToolbarState()
-        return true
-    }
 
     /// 设绝对字号（`adjustFontSize` 是加减的）。
     func setFontSize(_ size: Double) {
@@ -851,6 +844,8 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func applyLoadedBody(_ body: String) {
+        pendingContentWrite?.cancel()
+        pendingContentWrite = nil
         currentBody = body
         lastLoadedBody = body
         lastKnownDiskBody = body
@@ -864,10 +859,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         // 以前这里靠一个 0.5 秒的时间窗来分辨"自己的写入"和"外部改动"。
         // 代价是那半秒里真·外部的改动会被静默吞掉，用户根本不知道
         // 自己的便签跟外面不一致了。现在比内容，一次都不漏。
-        let diskChanged = diskBody != lastKnownDiskBody
-        lastKnownDiskBody = diskBody
-
-        guard diskChanged else {
+        guard diskBody != lastKnownDiskBody else {
             if diskBody == currentBody {
                 lastLoadedBody = currentBody
             }
@@ -884,11 +876,13 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             applyLoadedBody(diskBody)
             return .acceptedDisk
         case .ignore:
+            lastKnownDiskBody = diskBody
             if diskBody == currentBody {
                 lastLoadedBody = currentBody
             }
             return .synced
         case .conflict:
+            // 解决之前保留原来的基线，下次 flush 仍要看到冲突。
             return .conflict(current: currentBody, disk: diskBody)
         }
     }
@@ -898,6 +892,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         switch resolution {
         case .keepMine:
             try store.writeNote(id: noteID, body: currentBody)
+            needsModifiedAtUpdate = true
             lastKnownDiskBody = currentBody
             lastLoadedBody = currentBody
             return nil
@@ -911,6 +906,7 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
             }
             let duplicate = try store.duplicateNote(from: note, body: diskBody)
             try store.writeNote(id: noteID, body: currentBody)
+            needsModifiedAtUpdate = true
             lastKnownDiskBody = currentBody
             lastLoadedBody = currentBody
             return duplicate
@@ -932,6 +928,17 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         // 收起来之前先把内存里的字落盘 —— 免得关掉之后那一段只存在于内存。
         flushContentToDisk()
         window?.orderOut(nil)
+    }
+
+    /// 删除后即使窗口失焦或编辑器有迟到的消息，也不能再创建正文文件。
+    func discardForDeletion() {
+        pendingContentWrite?.cancel()
+        pendingMetadataWrite?.cancel()
+        lastKnownDiskBody = nil
+        needsModifiedAtUpdate = false
+        editor?.delegate = nil
+        window?.delegate = nil
+        window?.close()
     }
 
     /// 把还没落盘的内容立刻写下去。
@@ -1060,8 +1067,6 @@ final class StickyWindowController: NSWindowController, NSWindowDelegate {
         alert.addButton(withTitle: L10n.string("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         WindowManager.shared?.deleteNote(id: noteID)
-        window?.orderOut(nil)
-        window?.close()
     }
 }
 
@@ -1074,10 +1079,7 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editor(_ editor: MarkdownEditor, didChangeContent content: String) {
         currentBody = content
         updateToolbarState()
-        // 磁盘上已经是这个内容了 —— 不用再写一遍。
-        //
-        // 这一条同时挡掉了"把外部版本推给编辑器之后，CodeMirror 又把
-        // 同一份内容当成用户输入回报回来"的那一次回声。
+        // 撤销到已保存的内容时不用重复写盘。
         guard content != lastKnownDiskBody else { return }
         scheduleContentWrite()
     }
@@ -1085,13 +1087,13 @@ extension StickyWindowController: MarkdownEditorDelegate {
     func editorDidBecomeReady(_ editor: MarkdownEditor) {
         do {
             let body = try store.readNote(id: noteID)
-            // 先把磁盘上这份记成"已知"，落盘前拿它比对。
-            // 记不上就等于还没读过磁盘，那种情况下不许写盘 ——
-            // 空内容会把用户的便签清空。
-            lastKnownDiskBody = body
-            // 编辑器还没起来的时候用户没法打字（输入框根本还不存在），
-            // 但万一有本地内容，先保住本地那份，别用磁盘上的旧版本盖掉。
-            if currentBody == lastLoadedBody {
+            if hasPendingEdits {
+                // 网页重新加载时不能把新读到的外部改动直接认作本地草稿的基线。
+                editor.setContent(currentBody)
+                if case let .conflict(current, disk) = reconcileExternalBody(body) {
+                    onContentConflict?(current, disk)
+                }
+            } else {
                 applyLoadedBody(body)
             }
         } catch {

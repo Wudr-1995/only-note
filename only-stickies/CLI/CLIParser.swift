@@ -77,10 +77,14 @@ struct CLIParser {
         CLICommand.pin, CLICommand.collapse, CLICommand.delete
     ]
 
-    /// 哪些命令只读。
-    static let readCommands: Set<String> = [
+    /// CLIConnection.offlineRead 能直接从磁盘完成的命令。
+    static let offlineCommands: Set<String> = [
         CLICommand.list, CLICommand.read, CLICommand.search,
-        CLICommand.stats, CLICommand.export
+        CLICommand.stats
+    ]
+
+    static let appCommands: Set<String> = [
+        CLICommand.export, CLICommand.show, CLICommand.hide, CLICommand.focus
     ]
 
     static func parse(_ arguments: [String]) throws -> Invocation {
@@ -132,11 +136,12 @@ struct CLIParser {
                 request: request,
                 isWrite: writeCommands.contains(request.cmd),
                 wantsJSON: wantsJSON,
-                allowsOffline: readCommands.contains(request.cmd)
+                allowsOffline: offlineCommands.contains(request.cmd)
             )
         }
 
-        guard writeCommands.contains(command) || readCommands.contains(command) else {
+        guard writeCommands.contains(command) || offlineCommands.contains(command)
+            || appCommands.contains(command) else {
             throw ParseError.unknownCommand(command)
         }
 
@@ -187,7 +192,7 @@ struct CLIParser {
             request: request,
             isWrite: writeCommands.contains(command),
             wantsJSON: wantsJSON,
-            allowsOffline: readCommands.contains(command)
+            allowsOffline: offlineCommands.contains(command)
         )
     }
 }

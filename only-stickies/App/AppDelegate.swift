@@ -140,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 存书签之后**立刻重载** —— 以前只存书签，用户挑的目录要等到下次
     /// 启动才真的用上，中途写进去的便签还落在旧目录里。
     func applyOnboardingStorageLocation(_ url: URL?) {
+        guard windowManager?.flushAllPendingContent() != false else {
+            showUnsavedChanges()
+            return
+        }
         OnboardingActions.applyStorageLocation(url)
         reloadStorage()
     }
@@ -155,6 +159,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static var isRunningUnderTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || NSClassFromString("XCTestCase") != nil
+    }
+
+    private func showUnsavedChanges() {
+        let alert = NSAlert()
+        alert.messageText = L10n.string("Some stickies could not be saved. Check the storage location and try again.")
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard windowManager?.flushAllPendingContent() == false else { return .terminateNow }
+        showUnsavedChanges()
+        return .terminateCancel
     }
 
     /// 退出前把还没落盘的内容写下去。
@@ -265,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 以前换目录只能让用户重启，重启前开着的那几张便签会直接消失，
     /// 而且重启后从新位置重新打开，路径一变就断一次。
     func reloadStorage() {
+        guard !Self.isRunningUnderTests else { return }
         let resolved = SettingsStore.shared.resolveStorageBookmark()
         let storageURL = resolved ?? SettingsStore.shared.notesRootURL
         if resolved != nil {
@@ -276,6 +294,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 legacyFontSize: SettingsStore.shared.newStickyFontSize
             )
             windowManager?.reload(store: store)
+            if let problem = store.lastDatabaseProblem {
+                presentDatabaseProblem(problem)
+            }
         } catch {
             NSLog("Failed to reload storage: \(error)")
             Diagnostics.log("reload storage failed: \(error)")

@@ -41,37 +41,6 @@ final class WindowManager: NSObject, NSMenuDelegate {
         _ = createNewSticky()
     }
 
-    /// 新建便签。带参数的那版给 CLI 用。
-    @discardableResult
-    func createSticky(
-        text: String = "",
-        color: NoteColor? = nil,
-        fontSize: Double? = nil,
-        fontFamily: NoteFontFamily? = nil,
-        pinned: Bool = false
-    ) -> StickyWindowController? {
-        let created = createNewSticky()
-        guard let controller = created else { return nil }
-        if !text.isEmpty {
-            controller.replaceBody(text)
-        }
-        if let color {
-            controller.setColor(color)
-            controller.persistColor(color)
-        }
-        if let fontSize {
-            controller.setFontSize(fontSize)
-        }
-        if let fontFamily {
-            controller.setFontFamily(fontFamily)
-        }
-        if pinned {
-            controller.setPinned(true)
-            try? store.updateNote(id: controller.noteID) { $0.pinned = true }
-        }
-        return controller
-    }
-
     /// 某个 id 的便签现在开着吗。
     func isOpen(id: UUID) -> Bool {
         controllers[id] != nil
@@ -90,12 +59,27 @@ final class WindowManager: NSObject, NSMenuDelegate {
             .filter { $0.isVisible && !$0.isMiniaturized }
             .sorted { $0.windowNumber < $1.windowNumber }
         guard !visible.isEmpty else { return false }
-        let front = NSApp.keyWindow ?? NSApp.mainWindow ?? visible[0]
-        return cycleSticky(from: front, backward: false)
+        if let front = NSApp.keyWindow ?? NSApp.mainWindow, visible.contains(front) {
+            return cycleSticky(from: front, backward: false)
+        }
+        visible[0].makeKeyAndOrderFront(nil)
+        return true
     }
 
     @discardableResult
     func createNewSticky() -> StickyWindowController? {
+        createSticky()
+    }
+
+    /// 正文和外观在开窗前一起保存，任一步失败都走同一套清理流程。
+    @discardableResult
+    func createSticky(
+        text: String = "",
+        color: NoteColor? = nil,
+        fontSize: Double? = nil,
+        fontFamily: NoteFontFamily? = nil,
+        pinned: Bool = false
+    ) -> StickyWindowController? {
         let screen = ScreenHelper.activeScreen()
         var frame = Frame.defaultCentered(on: screen)
         // Cascade new stickies by 20px to avoid stacking
@@ -106,13 +90,14 @@ final class WindowManager: NSObject, NSMenuDelegate {
         let id = UUID()
         let now = Date()
         let note = Note(
-            id: id, color: SettingsStore.shared.defaultColor, frame: frame, pinned: false,
+            id: id, color: color ?? SettingsStore.shared.defaultColor, frame: frame, pinned: pinned,
+            fontFamily: fontFamily ?? .sans,
             // 新便签拿全局那份「新便签初始字号」开局，之后就是它自己的了。
-            fontSize: SettingsStore.shared.newStickyFontSize,
+            fontSize: fontSize ?? SettingsStore.shared.newStickyFontSize,
             createdAt: now, modifiedAt: now
         )
         do {
-            try store.writeNote(id: id, body: "")
+            try store.writeNote(id: id, body: text)
             // Also register the note in db.json so restoreAllNotes picks it up.
             var db = try store.loadDatabase()
             db.notes[id.uuidString] = note
@@ -128,6 +113,7 @@ final class WindowManager: NSObject, NSMenuDelegate {
         }
 
         let controller = StickyWindowController(note: note, store: store, focusOnReady: true)
+        controller.applyLoadedBody(text)
         wireCallbacks(controller, note: note)
         controllers[id] = controller
         controller.showWindow(nil)
@@ -166,6 +152,8 @@ final class WindowManager: NSObject, NSMenuDelegate {
     /// 便签全部打开。以前这里只能让用户重启 App —— 换个目录就重启一次，
     /// 太重了，而且开着的那几张便签会直接消失。
     func reload(store newStore: NoteStore) {
+        stickySearchController?.close()
+        stickySearchController = nil
         for controller in controllers.values {
             // closeSticky 会先把内容落盘 —— 编辑器里可能还有
             // 没落盘的最后几个字，直接把控制器丢掉就丢了。
@@ -335,7 +323,18 @@ final class WindowManager: NSObject, NSMenuDelegate {
 
     // MARK: - Delete
 
-    func deleteNote(id: UUID) {
+    @discardableResult
+    func deleteNote(id: UUID) -> Bool {
+        // 索引写失败时，保留原文件和窗口，避免下次启动只剩空便签。
+        do {
+            var db = try store.loadDatabase()
+            guard db.notes.removeValue(forKey: id.uuidString) != nil else { return false }
+            try store.saveDatabase(db)
+        } catch {
+            NSLog("Failed to remove from db: \(error)")
+            return false
+        }
+        controllers.removeValue(forKey: id)?.discardForDeletion()
         // Move .md to trash; fall back to permanent delete if Trash is
         // unavailable (e.g. external volume).
         if let url = try? store.noteURL(for: id) {
@@ -349,22 +348,16 @@ final class WindowManager: NSObject, NSMenuDelegate {
                 }
             }
         }
-        // Remove from db even if file deletion failed — otherwise the
-        // user can never delete this note. The worst case is a single
-        // orphan .md file, which is better than a stuck note.
-        do {
-            var db = try store.loadDatabase()
-            db.notes.removeValue(forKey: id.uuidString)
-            try store.saveDatabase(db)
-        } catch {
-            NSLog("Failed to remove from db: \(error)")
-        }
-        controllers[id] = nil
+        return true
     }
 
     // MARK: - Callbacks
 
     private func wireCallbacks(_ controller: StickyWindowController, note: Note) {
+        controller.onContentConflict = { [weak self, weak controller] current, disk in
+            guard let self, let controller else { return }
+            self.resolveExternalConflict(for: controller, currentBody: current, diskBody: disk)
+        }
         if let panel = controller.window as? StickyPanel {
             panel.onCycleWindow = { [weak self, weak panel] backward in
                 guard let self, let panel else { return false }
@@ -421,10 +414,20 @@ final class WindowManager: NSObject, NSMenuDelegate {
     /// 把所有开着便签里还没落盘的内容写下去。
     ///
     /// App 退出前要走一趟 —— 不然最后几个字只存在于内存里。
-    func flushAllPendingContent() {
+    @discardableResult
+    func flushAllPendingContent() -> Bool {
         for controller in controllers.values {
             controller.flushContentToDisk()
         }
+        return !controllers.values.contains(where: \.hasPendingEdits)
+    }
+
+    /// 复制前必须把当前库的编辑写完，失败时不能继续导出旧内容或切库。
+    func savedStorageURL() throws -> URL {
+        guard flushAllPendingContent() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: store.rootURL])
+        }
+        return store.rootURL
     }
 
     func refreshAllOpenNotes() {
@@ -448,15 +451,29 @@ final class WindowManager: NSObject, NSMenuDelegate {
         }
     }
 
+    private var resolvingConflicts = Set<UUID>()
+
     private func resolveExternalConflict(
         for controller: StickyWindowController,
         currentBody: String,
         diskBody: String
     ) {
-        let resolution = conflictResolutionProvider?(controller, currentBody, diskBody)
-            ?? askUserToResolveConflict(for: controller)
-        guard let resolution else { return }
+        // 模态框会令原窗口失焦并再次 flush，不能重复弹窗或覆盖冲突版本。
+        guard resolvingConflicts.insert(controller.noteID).inserted else { return }
+        defer { resolvingConflicts.remove(controller.noteID) }
+        let resolution: StickyConflictResolution?
+        if let conflictResolutionProvider {
+            resolution = conflictResolutionProvider(controller, currentBody, diskBody)
+        } else {
+            resolution = askUserToResolveConflict(for: controller)
+        }
+        guard let resolution, controllers[controller.noteID] === controller else { return }
         do {
+            guard try store.readNote(id: controller.noteID) == diskBody,
+                  controller.currentBody == currentBody else {
+                scheduleExternalRefresh()
+                return
+            }
             if let duplicate = try controller.resolveConflict(resolution, diskBody: diskBody) {
                 showDuplicate(duplicate)
             }

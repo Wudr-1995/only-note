@@ -5,35 +5,47 @@ import Foundation
 /// CLI 在 App 没跑的时候要能直接读磁盘出结果，所以这部分不能只住在
 /// App 那边（那两边就会写出两套不一样的东西）。
 ///
-/// 唯一的差别是「这张便签现在开着吗」—— 只有 App 知道，CLI 那边传
-/// 一个恒返回 false 的闭包就行。
+/// App 可以提供窗口状态和正在编辑的正文，离线时直接读磁盘。
 enum CLIReadCommands {
     /// 列出所有便签。
-    static func list(store: NoteStore, isOpen: (UUID) -> Bool) throws -> JSONValue {
+    static func list(
+        store: NoteStore, bodyForNote: ((UUID) throws -> String)? = nil, isOpen: (UUID) -> Bool
+    ) throws -> JSONValue {
         let db = try store.loadDatabase()
         let notes = db.notes.values.sorted { $0.modifiedAt > $1.modifiedAt }
         return .array(notes.map { note in
-            let body = (try? store.readNote(id: note.id)) ?? ""
+            let body = (try? (bodyForNote ?? store.readNote)(note.id)) ?? ""
             return describe(note, body: body, isOpen: isOpen)
         })
     }
 
     /// 读正文。
-    static func read(store: NoteStore, id: UUID) throws -> JSONValue {
-        .string(try store.readNote(id: id))
+    static func read(
+        _ request: CLIRequest, store: NoteStore, bodyForNote: ((UUID) throws -> String)? = nil
+    ) throws -> JSONValue {
+        let ids = try targets(request, store: store)
+        let readBody = bodyForNote ?? store.readNote
+        if ids.count == 1, request.args?["all"] != "true" {
+            return .string(try readBody(ids[0]))
+        }
+        return .array(try ids.map { id in
+            .object(["id": .string(id.uuidString), "body": .string(try readBody(id))])
+        })
     }
 
     /// 全文搜索 —— 标题 + 正文。
     static func search(
         store: NoteStore,
         query: String,
-        limit: Int? = nil
+        limit: Int? = nil,
+        bodyForNote: ((UUID) throws -> String)? = nil
     ) throws -> JSONValue {
+        if let limit, limit <= 0 { return .array([]) }
         let needle = query.lowercased()
         let db = try store.loadDatabase()
         var hits: [JSONValue] = []
         for note in db.notes.values.sorted(by: { $0.modifiedAt > $1.modifiedAt }) {
-            let body = (try? store.readNote(id: note.id)) ?? ""
+            let body = (try? (bodyForNote ?? store.readNote)(note.id)) ?? ""
             guard body.lowercased().contains(needle) else { continue }
             // 命中的是哪几行 —— Agent 要这个，不是整篇正文。
             let matchingLines = body
@@ -97,10 +109,27 @@ enum CLIReadCommands {
         return formatter.string(from: date)
     }
 
+    /// 先解析整批目标，按首次出现的顺序处理，同一张便签只操作一次。
+    static func targets(_ request: CLIRequest, store: NoteStore) throws -> [UUID] {
+        if request.args?["all"] == "true" {
+            return try store.loadDatabase().notes.values
+                .sorted { $0.modifiedAt > $1.modifiedAt }.map(\.id)
+        }
+        var raw = request.ids ?? []
+        if raw.isEmpty, let id = request.id { raw = [id] }
+        guard !raw.isEmpty else { throw CLIError.missingArgument("id") }
+        var seen = Set<UUID>()
+        return try raw.map { try resolve($0, store: store) }.filter { seen.insert($0).inserted }
+    }
+
     /// 把 id（完整 uuid 或前缀）解析成完整 uuid。
     static func resolve(_ raw: String, store: NoteStore) throws -> UUID {
-        if let uuid = UUID(uuidString: raw) { return uuid }
+        guard !raw.isEmpty else { throw CLIError.missingArgument("id") }
         let db = try store.loadDatabase()
+        if let uuid = UUID(uuidString: raw) {
+            guard db.notes[uuid.uuidString] != nil else { throw CLIError.notFound(raw) }
+            return uuid
+        }
         let matches = db.notes.keys.compactMap { key -> UUID? in
             guard let uuid = UUID(uuidString: key) else { return nil }
             return uuid.uuidString.lowercased().hasPrefix(raw.lowercased()) ? uuid : nil

@@ -68,8 +68,7 @@ final class NoteStore {
         // 以前这里直接抛错，后果是：便签一个都不恢复、**新建便签也静默失败**
         // ——只在目录里留一个孤零零的 .md，窗口不出现。
         guard !data.isEmpty else {
-            lastDatabaseProblem = L10n.string("db.json is empty. Starting with an empty library.")
-            return Database()
+            return recoverBrokenDatabase(data)
         }
 
         let decoder = JSONDecoder()
@@ -79,17 +78,22 @@ final class NoteStore {
                 try decoder.decode(Database.self, from: data)
             }
         } catch {
-            // 解不开 —— 备份一份，别把用户的东西直接扔了。
-            lastDatabaseProblem = L10n.string("db.json could not be parsed. A backup was saved as %@.", backupName)
-            let backup = rootURL.appendingPathComponent(backupName)
-            try? FileManager.default.copyItem(at: dbURL, to: backup)
-            return Database()
+            return recoverBrokenDatabase(data)
         }
     }
 
-    private var backupName: String {
-        let stamp = Int(Date().timeIntervalSince1970)
-        return "db.json.broken-\(stamp)"
+    private func recoverBrokenDatabase(_ data: Data) -> Database {
+        // 备份实际解析失败的那份数据。同步程序可能已替换原文件。
+        let name = "db.json.broken-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString)"
+        do {
+            try data.write(to: rootURL.appendingPathComponent(name), options: .withoutOverwriting)
+            lastDatabaseProblem = data.isEmpty
+                ? L10n.string("db.json is empty. Starting with an empty library.")
+                : L10n.string("db.json could not be parsed. A backup was saved as %@.", name)
+        } catch {
+            lastDatabaseProblem = L10n.string("Could not back up the damaged db.json. %@", error.localizedDescription)
+        }
+        return Database()
     }
 
     /// 改一张便签的元数据。
@@ -190,10 +194,15 @@ final class NoteStore {
             createdAt: createdAt,
             modifiedAt: createdAt
         )
-        try writeNote(id: duplicate.id, body: body)
         var db = try loadDatabase()
+        try writeNote(id: duplicate.id, body: body)
         db.notes[duplicate.id.uuidString] = duplicate
-        try saveDatabase(db)
+        do {
+            try saveDatabase(db)
+        } catch {
+            try? removeNoteFile(id: duplicate.id)
+            throw error
+        }
         return duplicate
     }
 

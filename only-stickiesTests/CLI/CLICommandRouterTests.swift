@@ -35,6 +35,50 @@ final class CLICommandRouterTests: XCTestCase {
 
     // MARK: - 改正文
 
+    func testReadAndAppendIncludePendingEditorChanges() throws {
+        let id = UUID()
+        try seed([id], bodies: ["old"])
+        open(id)
+        let controller = try XCTUnwrap(manager.controller(for: id))
+        controller.applyLoadedBody("old")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "draft")
+
+        let read = router.handle(CLIRequest(cmd: CLICommand.read, id: id.uuidString))
+        XCTAssertEqual(read.result, .string("draft"))
+        let append = router.handle(CLIRequest(cmd: CLICommand.append, id: id.uuidString, body: "end"))
+        XCTAssertTrue(append.ok)
+        XCTAssertEqual(controller.currentBody, "draft\nend")
+        XCTAssertEqual(try store.readNote(id: id), "draft\nend")
+        let note = try XCTUnwrap(store.loadDatabase().notes[id.uuidString])
+        XCTAssertGreaterThan(note.modifiedAt, note.createdAt)
+    }
+
+    func testAppendRejectsConflictingEditsWithoutLosingEitherVersion() throws {
+        let id = UUID()
+        try seed([id], bodies: ["original"])
+        open(id)
+        let controller = try XCTUnwrap(manager.controller(for: id))
+        controller.applyLoadedBody("original")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "draft")
+        try store.writeNote(id: id, body: "external")
+
+        let result = router.handle(CLIRequest(cmd: CLICommand.append, id: id.uuidString, body: "end"))
+        XCTAssertFalse(result.ok)
+        XCTAssertEqual(try store.readNote(id: id), "external")
+        XCTAssertEqual(controller.currentBody, "draft")
+        controller.applyLoadedBody("external")
+    }
+
+    func testBatchReadReturnsEachBodyInRequestOrder() throws {
+        let first = UUID(), second = UUID()
+        try seed([first, second], bodies: ["one", "two"])
+        let request = try CLIParser.parse(["read", second.uuidString, first.uuidString]).request
+        let result = router.handle(request).result
+        let items = try XCTUnwrap(result?.arrayValue)
+        XCTAssertEqual(items.compactMap { $0.objectValue?["body"]?.stringValue }, ["two", "one"])
+        XCTAssertTrue(CLIFormatter.human(result, command: CLICommand.read).contains("two"))
+    }
+
     /// CLI 改正文必须真的落盘。
     ///
     /// 这里踩过一个坑：复用 `applyLoadedBody` 会先设 `lastKnownDiskBody`，
@@ -93,6 +137,26 @@ final class CLICommandRouterTests: XCTestCase {
     }
 
     // MARK: - 目标解析
+
+    func testUnknownUUIDAndEmptyPrefixCannotWrite() throws {
+        let known = UUID(), missing = UUID()
+        try seed([known], bodies: ["original"])
+        for target in [missing.uuidString, ""] {
+            let response = router.handle(CLIRequest(cmd: CLICommand.setText, id: target, body: "wrong"))
+            XCTAssertFalse(response.ok)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try store.noteURL(for: missing).path))
+        XCTAssertEqual(try store.readNote(id: known), "original")
+    }
+
+    func testAppendDeduplicatesFullAndShortIDs() throws {
+        let id = UUID()
+        try seed([id], bodies: ["start"])
+        let response = router.handle(CLIRequest(cmd: CLICommand.append,
+            ids: [id.uuidString, String(id.uuidString.prefix(8))], body: "once"))
+        XCTAssertEqual(response.result?.objectValue?["count"], .number(1))
+        XCTAssertEqual(try store.readNote(id: id), "start\nonce")
+    }
 
     /// `ids` 里已经含第一个 id —— 再单独加一遍 `id` 会让同一张便签被改两次。
     ///
@@ -206,6 +270,21 @@ final class CLICommandRouterTests: XCTestCase {
 
     // MARK: - 增删
 
+    func testDeletingAnOpenNoteClosesItAndStopsPendingWrites() throws {
+        let id = UUID()
+        try seed([id], bodies: ["original"])
+        open(id)
+        let controller = try XCTUnwrap(manager.controller(for: id))
+        defer { controller.window?.close() }
+        controller.applyLoadedBody("original")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "draft")
+        let response = router.handle(CLIRequest(cmd: CLICommand.delete, id: id.uuidString))
+        XCTAssertTrue(response.ok)
+        XCTAssertFalse(controller.window?.isVisible ?? false)
+        controller.flushContentToDisk()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try store.noteURL(for: id).path))
+    }
+
     func testCreateMakesANewStickyWithTheGivenOptions() throws {
         let response = router.handle(CLIRequest(
             cmd: CLICommand.create, body: "# 新便签",
@@ -239,6 +318,45 @@ final class CLICommandRouterTests: XCTestCase {
     }
 
     // MARK: - 读
+
+    func testExportIncludesTheActiveLibraryAndPendingEdits() throws {
+        let id = UUID()
+        try seed([id], bodies: ["old"])
+        open(id)
+        let controller = try XCTUnwrap(manager.controller(for: id))
+        controller.applyLoadedBody("old")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "latest")
+
+        let response = router.handle(CLIRequest(cmd: CLICommand.export, outputPath: storage.url.path))
+        let path = try XCTUnwrap(response.result?.objectValue?["path"]?.stringValue)
+        let expanded = storage.url.appendingPathComponent("expanded")
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", path, expanded.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        XCTAssertEqual(ditto.terminationStatus, 0)
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: expanded, includingPropertiesForKeys: nil))
+        let saved = try XCTUnwrap((files.allObjects as? [URL])?.first { $0.lastPathComponent == "\(id).md" })
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), "latest")
+    }
+
+    func testExportStopsWhenTheDraftCannotBeSaved() throws {
+        let id = UUID()
+        try seed([id], bodies: ["old"])
+        open(id)
+        let controller = try XCTUnwrap(manager.controller(for: id))
+        controller.applyLoadedBody("old")
+        controller.editor(try XCTUnwrap(controller.editor), didChangeContent: "draft")
+        try store.writeNote(id: id, body: "external")
+        manager.conflictResolutionProvider = { _, _, _ in nil }
+
+        let response = router.handle(CLIRequest(cmd: CLICommand.export, outputPath: storage.url.path))
+        XCTAssertFalse(response.ok)
+        XCTAssertEqual(try store.readNote(id: id), "external")
+        XCTAssertEqual(controller.currentBody, "draft")
+        controller.applyLoadedBody("external")
+    }
 
     func testReadReturnsTheBody() throws {
         let id = UUID()
